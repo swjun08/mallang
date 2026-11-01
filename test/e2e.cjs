@@ -42,9 +42,18 @@ ytd-commentbox,ytd-comment-view-model{display:block;margin-bottom:24px}
 .av{float:left;width:40px;height:40px;border-radius:50%;background:#bbb;margin-right:16px}ytd-comment-view-model #main{display:flow-root}
 </style></head><body>
 <ytd-comments-header-renderer><div id="title"><div id="leading-section"><h2 id="count">댓글 ${COMMENTS.length}개</h2></div><div id="additional-section">정렬 기준</div></div></ytd-comments-header-renderer>
-<ytd-commentbox><div class="av"></div><div id="main"><div id="creation-box"><div id="contenteditable-root" contenteditable="true"></div></div><div id="footer"><span>취소</span><span style="background:#065fd4;color:#fff">댓글</span></div></div></ytd-commentbox>
+<ytd-commentbox><div class="av"></div><div id="main"><div id="creation-box"><div id="contenteditable-root" contenteditable="true"></div></div><div id="footer"><span>취소</span><span id="submit-button" style="background:#065fd4;color:#fff">댓글</span></div></div></ytd-commentbox>
 ${panel ? '<div id="contents" style="height:220px;overflow-y:auto;border:1px solid #ddd">' : ''}${COMMENTS.map(([who, t]) => `<ytd-comment-view-model><div class="av"></div><div id="main"><div id="header"><div id="header-author"><h3 style="margin:0;font-size:13px">${who}</h3><span id="published-time-text">3시간 전</span></div></div><ytd-expander id="expander"><div id="content"><yt-attributed-string id="content-text"><span>${t}</span></yt-attributed-string></div></ytd-expander><div style="font-size:12px;color:#888;margin-top:6px">좋아요 12 · 답글</div></div></ytd-comment-view-model>`).join('')}${panel ? '</div>' : ''}
 </body></html>`;
+
+// 로그인한 인스타그램 댓글 창 구조: [h3 아이디] [본문] [시간 링크(/c/) · 답글 달기], 아래 입력 줄은 form 안의 textarea
+const igPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+body{margin:0;padding:20px;font:14px -apple-system,sans-serif;width:340px} .c{display:flex;gap:12px;margin-bottom:16px} .av{width:32px;height:32px;border-radius:50%;background:#ddd;flex:none}
+h3{margin:0;font-size:14px} time,button{color:#737373;font-size:12px;background:none;border:0} .row{display:flex;gap:8px;align-items:center} textarea{flex:1}
+</style></head><body><div class="list">${COMMENTS.map(([who, text], i) => `<div class="c"><div class="av"></div><div>
+<h3><a href="/${who.slice(1)}/">${who.slice(1)}</a></h3><div><span dir="auto">${text}</span></div>
+<div><span dir="ltr"><a href="/p/MOCK/c/${i + 1}/"><time datetime="2026-10-31T00:00:00.000Z">2주</time></a></span><button>답글 달기</button></div></div></div>`).join('')}</div>
+<div><section><div class="row"><div class="av"></div><form><textarea aria-label="댓글 달기..." placeholder="댓글 달기..."></textarea><button type="button">게시</button></form></div></section></div></body></html>`;
 
 (async () => {
   const ctx = await chromium.launchPersistentContext(require('os').tmpdir() + '/mallang-e2e-' + Date.now(), {
@@ -67,6 +76,8 @@ ${panel ? '<div id="contents" style="height:220px;overflow-y:auto;border:1px sol
   });
   await ctx.route('https://www.youtube.com/mallang-test*', (route) =>
     route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(route.request().url().includes('dark'), route.request().url().includes('panel')) }));
+
+  await ctx.route('https://www.instagram.com/mallang-test*', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: igPage() }));
 
   let [sw] = ctx.serviceWorkers();
   sw ||= await ctx.waitForEvent('serviceworker');
@@ -143,9 +154,35 @@ ${panel ? '<div id="contents" style="height:220px;overflow-y:auto;border:1px sol
   await p.keyboard.type('이걸 영상이라고 올린 거면 진짜 생각이 없는 듯');
   await sleep(3500);
   step('코치 뜸', await p.isVisible('.ml-coach'));
+  step('코치: 댓글 버튼을 말랑이 가림', !(await p.isVisible('#submit-button')) && (await p.isVisible('.ml-gate')));
+  await p.click('.ml-gate');
+  step('코치: 가린 버튼 누르면 이유 설명', (await p.textContent('.ml-coach-msg')).includes('게시 버튼을 가렸어요'));
   await p.screenshot({ path: `${OUT}/3-coach.png`, clip: { x: 0, y: 0, width: 1000, height: 420 } });
   await p.click('.ml-coach [data-c="use"]');
   step('바꾸기 → 입력창 교체', (await p.textContent('#contenteditable-root')).includes('구성이 좀 아쉬웠어요'));
+  step('바꾸기 → 댓글 버튼 돌아옴', (await p.isVisible('#submit-button')) && !(await p.$('.ml-gate')));
+
+  // 6-2) 인스타그램(로그인 화면 구조): 순화·가림과 입력창 코치
+  await setStorage({ level: 2, exceptions: [] });
+  await p.goto('https://www.instagram.com/mallang-test');
+  await sleep(4000); // 인스타그램은 첫 실행을 1초 늦춘다 + 가짜 API 1.5초
+  const igModes = await p.evaluate(() => [...document.querySelectorAll('[data-ml-c]')].map((el) =>
+    el.querySelector('.ml-text')?.textContent || (el.querySelector('.ml-hidden') ? 'HIDDEN' : 'ORIG')));
+  step('인스타그램: 조롱·욕설 순화, 꺼져는 가림 ' + JSON.stringify(igModes),
+    igModes.length === 6 && igModes[1].startsWith('영상 구성이') && igModes[2].startsWith('자막 폰트') && igModes[3] === 'HIDDEN' && igModes[0] === 'ORIG');
+  await p.click('textarea');
+  await p.keyboard.type('이걸 영상이라고 올린 거면 진짜 생각이 없는 듯');
+  await sleep(3500);
+  const igCoach = await p.textContent('.ml-coach--ig').catch(() => '');
+  step('인스타그램 코치: 유형 안내 ' + JSON.stringify(igCoach.slice(0, 30)), igCoach.includes('조롱이 들어 있어요'));
+  step('인스타그램 코치: 게시 버튼을 말랑이 가림', !(await p.isVisible('form button:text-is("게시")')) && (await p.isVisible('.ml-gate')));
+  const posted = await p.evaluate(() => { let n = 0; document.querySelector('form').addEventListener('keydown', (e) => e.key === 'Enter' && !e.defaultPrevented && n++); window.__posted = () => n; return 0; });
+  await p.press('textarea', 'Enter');
+  step('인스타그램 코치: Enter도 막고 이유 설명', (await p.evaluate(() => window.__posted())) === posted && (await p.textContent('.ml-coach-msg')).includes('게시 버튼을 가렸어요'));
+  await p.screenshot({ path: `${OUT}/8-instagram-coach.png`, fullPage: true });
+  await p.click('.ml-coach--ig [data-c="use"]');
+  step('인스타그램 코치: 바꾸기 → 입력창 교체', (await p.inputValue('textarea')).includes('구성이 좀 아쉬웠어요'));
+  step('인스타그램 코치: 바꾸기 → 게시 버튼 돌아옴', (await p.isVisible('form button:text-is("게시")')) && !(await p.$('.ml-gate')));
 
   // 7) 다크
   await setStorage({ level: 2, exceptions: [] });
@@ -208,6 +245,23 @@ ${panel ? '<div id="contents" style="height:220px;overflow-y:auto;border:1px sol
     await c?.scrollIntoViewIfNeeded();
     await sleep(300);
     await y.screenshot({ path: `${OUT}/6-real-youtube.png` });
+
+    // 진짜 인스타그램 릴스(로그인 없이 보이는 댓글). @instagram의 첫 릴스를 연다.
+    realHits = 0;
+    const g = await ctx.newPage();
+    g.on('pageerror', (e) => log.push('[ig pageerror] ' + e.message));
+    await g.setViewportSize({ width: 1400, height: 1000 });
+    await g.goto('https://www.instagram.com/instagram/');
+    const reel = await g.waitForSelector('a[href*="/reel/"]', { timeout: 30000 }).then((a) => a.getAttribute('href')).catch(() => null);
+    if (reel) await g.goto('https://www.instagram.com' + reel.replace(/^\/[^/]+(?=\/reel\/)/, ''));
+    await g.waitForSelector('[data-ml-c] .ml-chip', { timeout: 30000 }).catch(() => {});
+    const m = await g.$$eval('[data-ml-c] .ml-chip', (a) => a.length);
+    step(`진짜 인스타그램: 칩 ${m}개`, m >= 1);
+    await g.click('[role=dialog] svg[aria-label="닫기"]').catch(() => {}); // 로그인 권유 창
+    await g.click('[data-ml-c] .ml-chip').catch(() => {});
+    await g.evaluate(() => document.querySelector('[data-ml-c]:has(.ml-card)')?.scrollIntoView({ block: 'start' }));
+    await sleep(300);
+    await g.screenshot({ path: `${OUT}/7-real-instagram.png` });
   }
 
   console.log(log.join('\n'));

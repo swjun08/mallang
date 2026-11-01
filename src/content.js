@@ -1,9 +1,12 @@
-// 유튜브 댓글을 말랑하게. 화면에 들어오기 직전의 댓글만 읽는다(안 본 댓글은 보내지도 않는다).
+// 유튜브·인스타그램 댓글을 말랑하게. 화면에 들어오기 직전의 댓글만 읽는다(안 본 댓글은 보내지도 않는다).
 // 흐름: 감지 → 사전(즉시 가림) → AI 묶음 판별 → 강도 기준선과 비교 → 순화 / 가림 / 그대로.
 // 유튜브는 댓글 요소를 재활용하므로 #content-text를 건드리지 않고, 숨긴 뒤 옆에 우리 블록을 붙인다.
 (() => {
   const F = globalThis.MallangFilter;
-  const COMMENT = 'ytd-comment-view-model';
+  // 인스타그램은 클래스 이름이 무작위라, 댓글마다 달린 "댓글 주소(/c/) 링크 안의 시간"으로 댓글을 찾아 표시해 둔다(tagInstagram).
+  const IG = location.hostname.endsWith('instagram.com');
+  const COMMENT = IG ? '[data-ml-c]' : 'ytd-comment-view-model';
+  const BODY = IG ? '[data-ml-body]' : '#expander'; // 숨기고 그 뒤에 우리 블록을 붙이는 본문
   const BATCH = 20;
   const PENDING_TIMEOUT = 25000; // 이 안에 답이 없으면 사전만으로 처리하고, 답이 늦게 오면 그때 다시 그린다
   // 강도 → 바꾸기 시작하는 severity(1 비꼼 · 2 조롱 · 3 욕설)
@@ -26,7 +29,7 @@
   // ── 상태 판단 ──────────────────────────────────────────────
 
   function textOf(el) {
-    return el.querySelector('#content-text')?.textContent.trim() || '';
+    return el.querySelector(IG ? BODY : '#content-text')?.textContent.trim() || '';
   }
 
   function decide(rec) {
@@ -67,7 +70,7 @@
     }
 
     count(rec, mode);
-    const expander = el.querySelector('#expander');
+    const expander = el.querySelector(BODY);
     if (!expander) return;
     const block = document.createElement('div');
     block.className = 'ml-block';
@@ -98,7 +101,9 @@
   }
 
   function addChip(el, rec, busy = false) {
-    const at = el.querySelector('#published-time-text') || el.querySelector('#header-author');
+    const at = IG
+      ? el.querySelector('a[href*="/c/"]')?.parentElement
+      : el.querySelector('#published-time-text') || el.querySelector('#header-author');
     if (!at) return;
     const chip = document.createElement(busy ? 'span' : 'button');
     chip.className = busy ? 'ml-chip ml-chip--busy' : 'ml-chip';
@@ -224,8 +229,8 @@
     if (!rec || rec.status !== 'new') return;
     const cached = cache.get(rec.text);
     if (cached !== undefined) return finish(rec, el, cached);
-    // 짧거나 글자가 없는 댓글("ㅋㅋ", 이모지만)은 사전에 안 걸리면 AI로 안 보낸다
-    if (!rec.local.hit && F.normalize(rec.text).length < 4) return finish(rec, el, null);
+    // 글자가 거의 없는 댓글("ㅋㅋ", 이모지만, @아이디만)은 사전에 안 걸리면 AI로 안 보낸다. "닥쳐"처럼 두 글자 공격은 보낸다.
+    if (!rec.local.hit && F.normalize(rec.text.replace(/@[\w.]+/g, '')).length < 2) return finish(rec, el, null);
     if (!settings.hasKey || aiPaused()) return finish(rec, el, null);
     rec.status = 'pending';
     render(el);
@@ -296,8 +301,30 @@
     rec.io.observe(el);
   }
 
+  // 인스타그램 댓글은 시간 링크가 든 줄 옆 칸이 본문이다. 답글은 이 묶음 밖에 있어 함께 가려지지 않는다.
+  //   로그인 안 함: <머리: 아이디 · 시간> <본문>     로그인: <h3 아이디> <본문> <시간 · 좋아요 · 답글 달기>
+  function tagInstagram() {
+    for (const t of document.querySelectorAll('a[href*="/c/"] time')) {
+      const head = t.closest('a').parentElement.parentElement;
+      let body = head.nextElementSibling || head.previousElementSibling;
+      if (body?.classList.contains('ml-block')) body = body.previousElementSibling;
+      if (!body || body.hasAttribute('data-ml-body') || body.classList.contains('ml-block')) continue;
+      head.parentElement.setAttribute('data-ml-c', '');
+      body.setAttribute('data-ml-body', '');
+    }
+  }
+
+  // 인스타그램은 서버가 그린 화면을 React가 이어받는 동안 DOM을 건드리면 오류(#418)를 내고 화면을 새로 그린다. 이어받을 시간을 준다.
+  let ready = !IG;
+  if (IG) {
+    const go = () => setTimeout(() => { ready = true; scan(); }, 1000);
+    document.readyState === 'complete' ? go() : addEventListener('load', go, { once: true });
+  }
+
   function scan() {
     if (!chrome.runtime?.id) return teardown();
+    if (!ready) return;
+    if (IG) tagInstagram();
     for (const el of document.querySelectorAll(COMMENT)) {
       const text = textOf(el);
       const rec = recs.get(el);

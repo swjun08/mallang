@@ -1,6 +1,6 @@
 /* 말랑이 유튜브에 넣는 것들. 이편한자막 디자인 규칙을 따른다:
    Pretendard, 버튼·글자는 잉크 한 색, 색은 하나(민트)만 — 민트는 "말랑이 손댔다"는 뜻으로만 쓴다.
-   유튜브 다크 테마(html[dark])를 그대로 따른다. */
+   유튜브 다크 테마(html[dark])와 인스타그램 다크 모드(html.__fb-dark-mode)를 그대로 따른다. */
 @font-face {
   font-family: 'Mallang Pretendard';
   src: url('chrome-extension://__MSG_@@extension_id__/fonts/PretendardVariable.woff2') format('woff2');
@@ -23,7 +23,8 @@
   --ml-danger: #e5484d;
   --ml-float: 0 1px 2px rgba(20, 23, 31, 0.06), 0 16px 40px -12px rgba(20, 23, 31, 0.22), 0 0 0 1px var(--ml-line);
 }
-html[dark] {
+html[dark],
+html.__fb-dark-mode {
   --ml-ink: #f2f4f7;
   --ml-ink-on: #14171f;
   --ml-muted: #9aa1ad;
@@ -55,6 +56,72 @@ ytd-comment-view-model.ml-hold #expander {
 }
 ytd-comment-view-model.ml-replaced #expander {
   display: none !important;
+}
+/* 인스타그램(content.js tagInstagram이 붙인 표시) */
+[data-ml-c].ml-hold > [data-ml-body] {
+  opacity: 0.3;
+  transition: opacity 200ms;
+}
+[data-ml-c].ml-replaced > [data-ml-body] {
+  display: none !important;
+}
+[data-ml-c] .ml-text {
+  font: inherit; /* 순화문은 인스타그램 본문처럼 */
+  color: inherit;
+}
+/* 인스타그램 댓글 창은 좁고 납작하다: 카드도 그림자 없이 작게, 긴 원문은 4줄까지만(전체는 "원문으로 보기") */
+[data-ml-c] .ml-chip {
+  height: 18px;
+  padding: 0 7px 0 3px;
+  font-size: 11px;
+}
+[data-ml-c] .ml-chip img {
+  width: 13px;
+  height: 13px;
+}
+[data-ml-c] .ml-card {
+  margin: 6px 0 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ml-sub);
+  box-shadow: none;
+  font-size: 12px;
+  line-height: 1.5;
+}
+[data-ml-c] .ml-say {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+[data-ml-c] .ml-say img {
+  width: 28px;
+}
+[data-ml-c] .ml-why {
+  font-size: 12px;
+}
+[data-ml-c] .ml-why b {
+  font-size: 13px;
+}
+[data-ml-c] .ml-orig-box {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  background: var(--ml-bg);
+}
+[data-ml-c] .ml-label {
+  background: var(--ml-sub);
+}
+[data-ml-c] .ml-orig {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+[data-ml-c] .ml-btn {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+[data-ml-c] .ml-btn:not(.ml-btn--ink) {
+  background: var(--ml-bg);
 }
 
 .ml-block {
@@ -290,13 +357,67 @@ ytd-comment-view-model.ml-replaced #expander {
   color: var(--ml-mint-sug);
   font-size: 14px;
 }
+/* 게시 버튼을 가린 말랑 버튼 */
+[data-ml-gated] {
+  display: none !important;
+}
+.ml-gate {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ml-mint-bg);
+  color: var(--ml-mint);
+  font: 650 13px var(--ml-font);
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.ml-gate img {
+  width: 24px;
+  height: 24px;
+}
+.ml-coach--nudge .ml-coach-bubble {
+  box-shadow: 0 0 0 2px var(--ml-mint-line), var(--ml-float);
+  animation: ml-nudge 400ms ease;
+}
+@keyframes ml-nudge {
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* 인스타그램 입력 줄 위: 좁은 창에 맞게 작게 */
+.ml-coach--ig {
+  gap: 8px;
+  margin: 0 12px 8px;
+  font-size: 12px;
+}
+.ml-coach--ig > img {
+  width: 32px;
+}
+.ml-coach--ig .ml-coach-bubble {
+  padding: 10px 12px;
+}
+.ml-coach--ig .ml-coach-sug {
+  font-size: 13px;
+}
+.ml-coach--ig .ml-btn {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  ytd-comment-view-model.ml-hold #expander {
+  ytd-comment-view-model.ml-hold #expander,
+  [data-ml-c].ml-hold > [data-ml-body] {
     transition: none;
   }
   .ml-chip--busy img,
-  .ml-status--busy img {
+  .ml-status--busy img,
+  .ml-coach--nudge .ml-coach-bubble {
     animation: none;
   }
 }
