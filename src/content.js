@@ -396,7 +396,8 @@
     if (!chrome.runtime?.id) return teardown();
     if (!ready) return;
     if (IG) tagInstagram();
-    if (WEB && document.body) tagWeb();
+    // 로그인 화면(비밀번호 칸)은 개인 정보가 많아 AI로 보내지 않는다. 메일·은행·관공서는 manifest exclude_matches로 아예 안 들어간다
+    if (WEB && document.body && !document.querySelector('input[type="password"]')) tagWeb();
     for (const el of document.querySelectorAll(COMMENT)) {
       const text = textOf(el);
       const rec = recs.get(el);

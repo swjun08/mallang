@@ -90,6 +90,8 @@ body{margin:0;padding:24px 40px;font:16px/1.7 -apple-system,'Apple SD Gothic Neo
     route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(route.request().url().includes('dark'), route.request().url().includes('panel')) }));
 
   await ctx.route('https://www.instagram.com/mallang-test*', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: igPage() }));
+  await ctx.route('https://mail.naver.com/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: webPage() }));
+  await ctx.route('https://login.mallang-test.dev/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: webPage().replace('<nav', '<form><input type="password"></form><nav') }));
   await ctx.route('https://blog.mallang-test.dev/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: webPage() }));
 
   let [sw] = ctx.serviceWorkers();
@@ -211,6 +213,14 @@ body{margin:0;padding:24px 40px;font:16px/1.7 -apple-system,'Apple SD Gothic Neo
   await sleep(200);
   step('일반 사이트: 칩 → 원문 카드', (await p.textContent('.ml-orig').catch(() => '')).includes('뇌가 없나'));
   await p.screenshot({ path: `${OUT}/9-web.png`, fullPage: true });
+
+  // 6-4) 민감한 사이트: 메일(manifest에서 제외)·로그인 화면(비밀번호 칸)은 AI로 보내지 않는다
+  for (const url of ['https://mail.naver.com/v2/read/1', 'https://login.mallang-test.dev/']) {
+    sentTexts.length = 0;
+    await p.goto(url);
+    await sleep(2500);
+    step('민감한 사이트는 순화 안 함 ' + url, !(await p.$('[data-ml-c]')) && sentTexts.length === 0);
+  }
 
   // 7) 다크
   await setStorage({ level: 2, exceptions: [] });

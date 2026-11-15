@@ -17,6 +17,7 @@
     {
       "matches": ["http://*/*", "https://*/*"],
       "all_frames": true,
+      "exclude_matches": ["*://mail.google.com/*", "*://accounts.google.com/*", "*://docs.google.com/*", "*://drive.google.com/*", "*://classroom.google.com/*", "*://*.mail.naver.com/*", "*://nid.naver.com/*", "*://pay.naver.com/*", "*://mail.daum.net/*", "*://logins.daum.net/*", "*://accounts.kakao.com/*", "*://outlook.live.com/*", "*://outlook.office.com/*", "*://outlook.office365.com/*", "*://login.microsoftonline.com/*", "*://*.go.kr/*", "*://*.kbstar.com/*", "*://*.shinhan.com/*", "*://*.wooribank.com/*", "*://*.kebhana.com/*", "*://*.ibk.co.kr/*", "*://*.nonghyup.com/*", "*://*.kakaobank.com/*", "*://*.toss.im/*"],
       "js": ["src/dict.js", "src/filter.js", "src/content.js", "src/coach.js"],
       "css": ["src/content.css"],
       "run_at": "document_idle"
