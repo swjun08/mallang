@@ -151,17 +151,22 @@ function syncBlock() {
     const page = chrome.runtime.getURL('blocked/blocked.html');
     const ok = [], bad = [];
     for (const line of blocklist) {
+      if (!line.trim() || line.trim().startsWith('#')) continue;
       const re = MallangBlock.toRegex(line);
-      if (!re) continue;
-      ((await chrome.declarativeNetRequest.isRegexSupported({ regex: re })).isSupported ? ok : bad).push(line);
+      const fits = ok.length < chrome.declarativeNetRequest.MAX_NUMBER_OF_REGEX_RULES;
+      (re && fits && (await chrome.declarativeNetRequest.isRegexSupported({ regex: re })).isSupported ? ok : bad).push(line);
     }
+    const dnr = chrome.declarativeNetRequest;
+    const old = await dnr.getDynamicRules();
+    await dnr.updateDynamicRules({ removeRuleIds: old.map((r) => r.id) });
+    // 한꺼번에 넣다 실패하면 한 줄씩 넣어, 문제 있는 줄만 빠지고 나머지는 막히게 한다
+    const rules = MallangBlock.rules(ok, page);
     try {
-      const old = await chrome.declarativeNetRequest.getDynamicRules();
-      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((r) => r.id), addRules: MallangBlock.rules(ok, page) });
-      await chrome.storage.local.set({ blockError: bad.length ? `쓸 수 없는 줄: ${bad.join(', ')}` : '' });
-    } catch (e) {
-      await chrome.storage.local.set({ blockError: `차단 목록을 적용하지 못했어요: ${e.message}` });
+      await dnr.updateDynamicRules({ addRules: rules });
+    } catch {
+      for (const [i, rule] of rules.entries()) await dnr.updateDynamicRules({ addRules: [rule] }).catch(() => bad.push(ok[i]));
     }
+    await chrome.storage.local.set({ blockError: bad.length ? `쓸 수 없는 줄: ${bad.join(', ')}` : '' });
   }).catch(() => {}));
 }
 chrome.runtime.onInstalled.addListener(syncBlock);

@@ -9,13 +9,13 @@
 
   function toRegex(line) {
     const p = line.trim().toLowerCase().replace(/^[a-z]+:\/\//, '');
-    if (!p || p.startsWith('#') || /^\*+$/.test(p)) return null; // 빈 줄·주석·"전부 막기"는 건너뛴다
-    const cut = p.indexOf('/');
+    if (!p || p.startsWith('#') || /^\*+$/.test(p)) return null; // 빈 줄·주석·"전부 막기"는 규칙을 만들지 않는다
+    const cut = p.search(/[/?#\\]/);
     let host = (cut < 0 ? p : p.slice(0, cut)).replace(/\.$/, '');
-    const path = cut < 0 ? '' : p.slice(cut);
-    if (!host.includes('*')) {
-      try { host = new URL('https://' + host).hostname; } catch { return null; } // 한글 도메인 → xn--(크롬이 보는 모양)
-    }
+    const path = cut < 0 ? '' : p.slice(cut).replace(/\\/g, '/');
+    if (!/^[\p{L}\p{N}.*-]+$/u.test(host)) return null; // @·포트·공백이 섞이면 다른 사이트로 읽힐 수 있어 받지 않는다
+    // 한글 도메인 → xn--(크롬이 보는 모양). *는 잠시 글자로 바꿔 두고 변환한다
+    try { host = new URL('https://' + host.replace(/\*/g, 'zq0x0qz')).hostname.split('zq0x0qz').join('*'); } catch { return null; }
     const h = host.includes('*') ? esc(host) : '([^/]*\\.)?' + esc(host);
     // 주소 끝 점(example.com./)으로 돌아가지 못하게 \.?
     return '^https?://' + h + '\\.?(:\\d+)?' + (path ? esc(path) + '.*' : '([/?#].*)?') + '$';
