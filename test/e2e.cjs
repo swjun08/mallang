@@ -55,6 +55,16 @@ h3{margin:0;font-size:14px} time,button{color:#737373;font-size:12px;background:
 <div><span dir="ltr"><a href="/p/MOCK/c/${i + 1}/"><time datetime="2026-10-31T00:00:00.000Z">2주</time></a></span><button>답글 달기</button></div></div></div>`).join('')}</div>
 <div><section><div class="row"><div class="av"></div><form><textarea aria-label="댓글 달기..." placeholder="댓글 달기..."></textarea><button type="button">게시</button></form></div></section></div></body></html>`;
 
+// 일반 사이트(블로그·뉴스·커뮤니티) 구조: 블록만 있는 문단, <br>로 줄을 나눈 본문, 블록이 섞인 댓글 줄, 메뉴
+const webPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+body{margin:0;padding:24px 40px;font:16px/1.7 -apple-system,'Apple SD Gothic Neo',sans-serif;width:640px} nav a{margin-right:12px} .img{height:60px;background:#eee;margin:8px 0} li{margin:8px 0}
+</style></head><body><nav><a href="#">홈</a><a href="#">뉴스 모아보기</a></nav>
+<article><h1>오늘 본 편집 영상 후기</h1>
+<p>편집 따라 하려고 왔다가 영상 자체가 재밌어서 끝까지 봤네요</p>
+<p>뇌가 없나 ㅋㅋ 이걸 영상이라고 올림?</p>
+<div id="body">첫 줄은 평범한 문장입니다<br>꺼져 진짜 다시는 올리지 마<br><div class="img"></div>자막 폰트 진짜 ㅈ같네 영상이랑 하나도 안 어울림</div></article>
+<h2>댓글</h2><ul><li><b>익명</b> <span>이걸 영상이라고 올린 거면 진짜 생각이 없는 듯</span><div>답글 · 신고</div></li></ul></body></html>`;
+
 (async () => {
   const ctx = await chromium.launchPersistentContext(require('os').tmpdir() + '/mallang-e2e-' + Date.now(), {
     executablePath: '/Users/bagseojun/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
@@ -65,11 +75,13 @@ h3{margin:0;font-size:14px} time,button{color:#737373;font-size:12px;background:
   let real = false;
   let calls = 0;
   let failMode = false;
+  const sentTexts = [];
   await ctx.route('https://api.anthropic.com/**', async (route) => {
     calls++;
     if (failMode) return route.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } } });
     const body = JSON.parse(route.request().postData());
     const items = JSON.parse(body.messages[0].content);
+    sentTexts.push(...items.map((x) => x.t));
     const results = items.map(({ i, t }) => ({ i, ...fakeJudge(t, real) }));
     await sleep(1500); // 실제처럼 늦게 — "읽는 중" 표시를 확인하려고
     await route.fulfill({ json: { type: 'message', role: 'assistant', stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 500 }, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ results }) }] } });
@@ -78,6 +90,7 @@ h3{margin:0;font-size:14px} time,button{color:#737373;font-size:12px;background:
     route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(route.request().url().includes('dark'), route.request().url().includes('panel')) }));
 
   await ctx.route('https://www.instagram.com/mallang-test*', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: igPage() }));
+  await ctx.route('https://blog.mallang-test.dev/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: webPage() }));
 
   let [sw] = ctx.serviceWorkers();
   sw ||= await ctx.waitForEvent('serviceworker');
@@ -183,6 +196,21 @@ h3{margin:0;font-size:14px} time,button{color:#737373;font-size:12px;background:
   await p.click('.ml-coach--ig [data-c="use"]');
   step('인스타그램 코치: 바꾸기 → 입력창 교체', (await p.inputValue('textarea')).includes('구성이 좀 아쉬웠어요'));
   step('인스타그램 코치: 바꾸기 → 게시 버튼 돌아옴', (await p.isVisible('form button:text-is("게시")')) && !(await p.$('.ml-gate')));
+
+  // 6-3) 일반 사이트: 문단·줄 단위로 순화, 멀쩡한 글은 건드리지 않고, 메뉴 글자는 AI로 안 보낸다
+  await setStorage({ level: 2, exceptions: [] });
+  sentTexts.length = 0;
+  await p.goto('https://blog.mallang-test.dev/post/1');
+  await sleep(4000); // 일반 사이트도 첫 실행을 1초 늦춘다 + 가짜 API 1.5초
+  const web = await p.evaluate(() => [...document.querySelectorAll('[data-ml-c]')].map((el) =>
+    el.querySelector('.ml-text')?.textContent.replace('말랑', '') || (el.querySelector('.ml-hidden') ? 'HIDDEN' : el.querySelector('[data-ml-body]') ? 'WRAPPED' : 'ORIG')));
+  step('일반 사이트: 문단·줄·댓글 순화, 꺼져 줄은 가림 ' + JSON.stringify(web),
+    ['ORIG', 'ORIG', '영상 구성이', 'WRAPPED', 'HIDDEN', '자막 폰트', 'ORIG', '이번 영상은', 'ORIG'].every((w, i) => web[i]?.startsWith(w)) && web.length === 9);
+  step('일반 사이트: 메뉴 글자는 안 보냄 ' + JSON.stringify(sentTexts), !sentTexts.some((t) => /^(홈|뉴스 모아보기|댓글)$/.test(t)));
+  await p.click('[data-ml-c] .ml-chip');
+  await sleep(200);
+  step('일반 사이트: 칩 → 원문 카드', (await p.textContent('.ml-orig').catch(() => '')).includes('뇌가 없나'));
+  await p.screenshot({ path: `${OUT}/9-web.png`, fullPage: true });
 
   // 7) 다크
   await setStorage({ level: 2, exceptions: [] });

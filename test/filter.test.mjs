@@ -21,3 +21,23 @@ assert.equal(F.check('병신같네').type, '욕설');
 assert.equal(F.fingerprint('꺼져 진짜'), F.fingerprint('꺼져  진짜!!'));
 assert.notEqual(F.fingerprint('꺼져 진짜'), F.fingerprint('좋아요'));
 console.log('filter ok');
+
+// 차단 목록 와일드카드: RE2(크롬 규칙 엔진)와 같은 문법만 쓰므로 JS 정규식으로 미리 확인한다
+await import('../src/block.js');
+const B = globalThis.MallangBlock;
+const hit = (line, url) => new RegExp(B.toRegex(line), 'i').test(url);
+assert.ok(hit('example.com', 'https://example.com/'));
+assert.ok(hit('example.com', 'https://m.example.com/a?b=1'));
+assert.ok(hit('example.com', 'http://example.com:8080'));
+assert.ok(!hit('example.com', 'https://notexample.com/'));
+assert.ok(!hit('example.com', 'https://example.com.evil.io/'));
+assert.ok(hit('*.example.com', 'https://www.example.com/'));
+assert.ok(!hit('*.example.com', 'https://example.com/'));
+assert.ok(hit('*casino*', 'https://best-casino.net/'));
+assert.ok(hit('*casino*', 'https://news.com/casino-guide'));
+assert.ok(hit('example.com/board/*', 'https://example.com/board/12'));
+assert.ok(!hit('example.com/board/*', 'https://example.com/news'));
+assert.ok(hit('https://Example.com', 'https://example.com/'));
+for (const skip of ['', '  ', '# 주석', '*', '**']) assert.equal(B.toRegex(skip), null);
+assert.equal(B.rules(['a.com', '', 'b.com'], 'x').length, 2);
+console.log('block ok');

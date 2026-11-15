@@ -1,12 +1,16 @@
-// 유튜브·인스타그램 댓글을 말랑하게. 화면에 들어오기 직전의 댓글만 읽는다(안 본 댓글은 보내지도 않는다).
+// 웹페이지 글을 말랑하게. 화면에 들어오기 직전의 글만 읽는다(안 본 글은 보내지도 않는다).
+// 유튜브·인스타그램은 댓글 단위로, 그 밖의 사이트(블로그·뉴스·커뮤니티)는 문단·줄 단위로 본다(tagWeb).
 // 흐름: 감지 → 사전(즉시 가림) → AI 묶음 판별 → 강도 기준선과 비교 → 순화 / 가림 / 그대로.
 // 유튜브는 댓글 요소를 재활용하므로 #content-text를 건드리지 않고, 숨긴 뒤 옆에 우리 블록을 붙인다.
 (() => {
   const F = globalThis.MallangFilter;
   // 인스타그램은 클래스 이름이 무작위라, 댓글마다 달린 "댓글 주소(/c/) 링크 안의 시간"으로 댓글을 찾아 표시해 둔다(tagInstagram).
+  const YT = location.hostname.endsWith('youtube.com');
   const IG = location.hostname.endsWith('instagram.com');
-  const COMMENT = IG ? '[data-ml-c]' : 'ytd-comment-view-model';
-  const BODY = IG ? '[data-ml-body]' : '#expander'; // 숨기고 그 뒤에 우리 블록을 붙이는 본문
+  const WEB = !YT && !IG;
+  const COMMENT = YT ? 'ytd-comment-view-model' : '[data-ml-c]';
+  const BODY = YT ? '#expander' : '[data-ml-body]'; // 숨기고 그 뒤에 우리 블록을 붙이는 본문
+  const MIN = WEB ? 4 : 2; // 이보다 짧은 글은 사전에 안 걸리면 AI로 안 보낸다(일반 사이트는 메뉴·버튼 글자가 많다)
   const BATCH = 20;
   const PENDING_TIMEOUT = 25000; // 이 안에 답이 없으면 사전만으로 처리하고, 답이 늦게 오면 그때 다시 그린다
   // 강도 → 바꾸기 시작하는 severity(1 비꼼 · 2 조롱 · 3 욕설)
@@ -29,6 +33,7 @@
   // ── 상태 판단 ──────────────────────────────────────────────
 
   function textOf(el) {
+    if (WEB) return (el.querySelector(':scope > [data-ml-body]') || el).textContent.replace(/\s+/g, ' ').trim();
     return el.querySelector(IG ? BODY : '#content-text')?.textContent.trim() || '';
   }
 
@@ -64,13 +69,14 @@
     el.classList.remove('ml-hold', 'ml-replaced');
     if (mode === 'orig') return;
     if (mode === 'hold') {
+      if (WEB) return; // 일반 사이트는 화면 전체가 흐려지지 않게, 답이 올 때까지 원문 그대로 둔다
       // 판정을 기다리는 동안: 원문은 흐리게, 시간 옆엔 "읽는 중" — 왜 흐린지 알 수 있게
       el.classList.add('ml-hold');
       return addChip(el, rec, true);
     }
 
     count(rec, mode);
-    const expander = el.querySelector(BODY);
+    const expander = bodyOf(el);
     if (!expander) return;
     const block = document.createElement('div');
     block.className = 'ml-block';
@@ -83,12 +89,12 @@
         `<img alt="" src="${IMG('shy')}">` +
         (mode === 'hold-hidden'
           ? '말랑이 읽는 중이에요'
-          : '말랑이 가린 댓글이에요<button type="button" data-ml="show">보기</button>');
+          : `말랑이 가린 ${WEB ? '글' : '댓글'}이에요<button type="button" data-ml="show">보기</button>`);
       expander.after(block);
       return;
     }
 
-    addChip(el, rec);
+    const chip = addChip(el, rec);
     if (mode === 'soft') {
       el.classList.add('ml-replaced');
       const p = document.createElement('p');
@@ -96,15 +102,16 @@
       p.textContent = rec.showOrig ? rec.text : rec.result.rewrite;
       block.append(p);
     }
+    if (WEB) (block.querySelector('.ml-text') || block).append(chip); // 일반 사이트는 글 끝에 칩
     if (rec.open) block.append(card(rec, mode));
     if (block.childNodes.length) expander.after(block);
   }
 
   function addChip(el, rec, busy = false) {
-    const at = IG
+    const at = WEB ? null : IG
       ? el.querySelector('a[href*="/c/"]')?.parentElement
       : el.querySelector('#published-time-text') || el.querySelector('#header-author');
-    if (!at) return;
+    if (!at && !WEB) return;
     const chip = document.createElement(busy ? 'span' : 'button');
     chip.className = busy ? 'ml-chip ml-chip--busy' : 'ml-chip';
     if (!busy) {
@@ -114,7 +121,21 @@
     }
     // 16px에선 입체 마스코트가 뭉개져서 칩에는 평면 아이콘을 쓴다
     chip.innerHTML = `<img alt="" src="${chrome.runtime.getURL('icons/icon-32.png')}">${busy ? '읽는 중' : '말랑'}`;
-    at.after(chip);
+    at?.after(chip);
+    return chip;
+  }
+
+  // 일반 사이트의 문단은 처음 바꿀 때 원래 내용을 <span data-ml-body>로 감싼다(멀쩡한 글은 건드리지 않는다)
+  function bodyOf(el) {
+    if (!WEB) return el.querySelector(BODY);
+    let b = el.querySelector(':scope > [data-ml-body]');
+    if (!b) {
+      b = document.createElement('span');
+      b.setAttribute('data-ml-body', '');
+      b.append(...el.childNodes);
+      el.append(b);
+    }
+    return b;
   }
 
   function card(rec, mode) {
@@ -128,7 +149,7 @@
       ${soft ? '<div class="ml-orig-box"><span class="ml-label">원문</span><p class="ml-orig"></p></div>' : ''}
       <div class="ml-actions">
         <button type="button" class="ml-btn ml-btn--ink" data-ml="${soft ? 'flip' : 'hide'}">${soft ? (rec.showOrig ? '말랑하게 보기' : '원문으로 보기') : '다시 가리기'}</button>
-        <button type="button" class="ml-btn" data-ml="ok">문제없는 댓글이에요</button>
+        <button type="button" class="ml-btn" data-ml="ok">문제없는 ${WEB ? '글' : '댓글'}이에요</button>
       </div>`;
     if (soft) markEvidence(c.querySelector('.ml-orig'), rec.text, r.evidence);
     c.querySelector('.ml-why b').textContent = r?.type && r.type !== '없음' ? r.type : rec.local.type || '공격적 표현';
@@ -230,7 +251,9 @@
     const cached = cache.get(rec.text);
     if (cached !== undefined) return finish(rec, el, cached);
     // 글자가 거의 없는 댓글("ㅋㅋ", 이모지만, @아이디만)은 사전에 안 걸리면 AI로 안 보낸다. "닥쳐"처럼 두 글자 공격은 보낸다.
-    if (!rec.local.hit && F.normalize(rec.text.replace(/@[\w.]+/g, '')).length < 2) return finish(rec, el, null);
+    if (!rec.local.hit && F.normalize(rec.text.replace(/@[\w.]+/g, '')).length < MIN) return finish(rec, el, null);
+    // 일반 사이트: 한 낱말짜리(메뉴·탭·버튼 글자)와 화면 읽기 전용으로 숨긴 글("본문 바로가기")은 AI로 안 보낸다
+    if (WEB && !rec.local.hit && (!/\S\s+\S/.test(rec.text) || area(el) < 100)) return finish(rec, el, null);
     if (!settings.hasKey || aiPaused()) return finish(rec, el, null);
     rec.status = 'pending';
     render(el);
@@ -243,6 +266,8 @@
     clearTimeout(flushTimer);
     flushTimer = setTimeout(flush, queue.length >= BATCH ? 0 : 250);
   }
+
+  const area = (el) => { const r = el.getBoundingClientRect(); return r.width * r.height; };
 
   function finish(rec, el, result) {
     rec.status = 'done';
@@ -314,17 +339,64 @@
     }
   }
 
-  // 인스타그램은 서버가 그린 화면을 React가 이어받는 동안 DOM을 건드리면 오류(#418)를 내고 화면을 새로 그린다. 이어받을 시간을 준다.
-  let ready = !IG;
-  if (IG) {
-    const go = () => setTimeout(() => { ready = true; scan(); }, 1000);
-    document.readyState === 'complete' ? go() : addEventListener('load', go, { once: true });
+  // 일반 사이트: 글자가 든 가장 안쪽 블록(p·li·td·div…)이 한 단위다. 안에 다른 블록이 없으면 그 블록을 그대로 표시만 해 두고,
+  // 블록과 글자가 섞여 있거나(<div>글<div>…</div></div>) <br>로 줄만 나눈 긴 본문이면 블록·<br> 사이 한 줄씩 span으로 감싼다.
+  // ponytail: 감싼 줄은 React 같은 화면 틀이 그 글자 노드를 직접 지우거나 앞에 끼울 때 어긋날 수 있다. 문제가 보이면 그 사이트만 빼는 목록을 둔다.
+  const BLOCK = new Set('P DIV LI DD DT TD TH BLOCKQUOTE H1 H2 H3 H4 H5 H6 FIGCAPTION FIGURE ARTICLE SECTION MAIN ASIDE HEADER FOOTER FORM UL OL DL TABLE THEAD TBODY TR DETAILS SUMMARY FIELDSET CENTER BODY'.split(' '));
+  const BLOCK_SEL = [...BLOCK].join(',');
+  const SKIP = 'script,style,noscript,template,textarea,input,select,code,pre,svg,math,iframe,canvas,video,audio,nav,button,[contenteditable]:not([contenteditable="false"]),[role=navigation],[role=menu],[role=menubar],[role=tablist],[data-ml-c],.ml-block,.ml-coach,.ml-status,.ml-gate';
+  const edge = (n) => n.nodeType === 1 && (BLOCK.has(n.tagName) || n.tagName === 'BR' || n.matches(SKIP) || !!n.querySelector(BLOCK_SEL));
+
+  function tagWeb() {
+    const texts = [];
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => n.nodeType === 1
+        ? (n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP)
+        : (n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+    });
+    while (w.nextNode()) texts.push(w.currentNode);
+    for (const t of texts) {
+      if (!t.isConnected || t.parentElement.closest('[data-ml-c]')) continue;
+      let block = t.parentElement;
+      while (!BLOCK.has(block.tagName)) block = block.parentElement;
+      const leaf = block !== document.body && !block.querySelector(BLOCK_SEL) &&
+        (block.textContent.length <= 500 || !block.querySelector('br'));
+      if (leaf) {
+        block.setAttribute('data-ml-c', '');
+        continue;
+      }
+      let a = t;
+      while (a.parentNode !== block) a = a.parentNode;
+      let b = a;
+      while (a.previousSibling && !edge(a.previousSibling)) a = a.previousSibling;
+      while (b.nextSibling && !edge(b.nextSibling)) b = b.nextSibling;
+      const nodes = [a];
+      while (nodes.at(-1) !== b) nodes.push(nodes.at(-1).nextSibling);
+      if (nodes.map((n) => n.textContent).join('').trim().length < 2) continue;
+      const unit = document.createElement('span');
+      unit.setAttribute('data-ml-c', '');
+      const body = document.createElement('span');
+      body.setAttribute('data-ml-body', '');
+      a.before(unit);
+      body.append(...nodes);
+      unit.append(body);
+    }
+  }
+
+  // 인스타그램(과 서버가 그린 화면을 React 등이 이어받는 사이트)은 그동안 DOM을 건드리면 오류(#418)를 내고 화면을 새로 그린다. 이어받을 시간을 준다.
+  let ready = YT;
+  if (!YT) {
+    // 광고가 많은 사이트는 load가 한참 늦으니 늦어도 5초 뒤에는 시작한다
+    const go = () => { if (!ready) { ready = true; scan(); } };
+    document.readyState === 'complete' ? setTimeout(go, 1000) : addEventListener('load', () => setTimeout(go, 1000), { once: true });
+    setTimeout(go, 5000);
   }
 
   function scan() {
     if (!chrome.runtime?.id) return teardown();
     if (!ready) return;
     if (IG) tagInstagram();
+    if (WEB && document.body) tagWeb();
     for (const el of document.querySelectorAll(COMMENT)) {
       const text = textOf(el);
       const rec = recs.get(el);

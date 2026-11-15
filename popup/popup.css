@@ -118,7 +118,7 @@ input {
   letter-spacing: -0.01em;
 }
 .off .hero,
-.off .sec {
+.off .sec:not(.always) {
   opacity: 0.45;
 }
 .sec {
@@ -252,4 +252,20 @@ input {
   align-items: center;
   padding: 10px 16px;
   border-top: 1px solid var(--line);
+}
+#block-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+#block {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: 12.5px/1.6 ui-monospace, monospace;
+  resize: vertical;
 }

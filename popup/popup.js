@@ -3,7 +3,7 @@ const HINT = { 1: '욕설·혐오만 바꿔요', 2: '욕설·비하에 조롱까
 const today = () => new Date().toLocaleDateString('sv');
 
 async function render() {
-  const s = await chrome.storage.local.get(['enabled', 'level', 'apiKey', 'exceptions', 'stats', 'usage', 'aiStatus']);
+  const s = await chrome.storage.local.get(['enabled', 'level', 'apiKey', 'exceptions', 'stats', 'usage', 'aiStatus', 'blocklist']);
   const enabled = s.enabled !== false;
   const level = s.level || 2;
   const st = s.stats?.day === today() ? s.stats : { softened: 0, hidden: 0, types: {} };
@@ -51,6 +51,10 @@ async function render() {
   $('key-hint').hidden = !!s.apiKey;
   $('ai-info').hidden = !s.apiKey;
   if (s.apiKey) renderAi(s.usage?.day === today() ? s.usage : null, s.aiStatus);
+
+  const block = s.blocklist || [];
+  if (document.activeElement !== $('block')) $('block').value = block.join('\n');
+  $('block-count').textContent = block.length ? `${block.length}개` : '';
 
   const ex = s.exceptions?.length || 0;
   $('ex-row').hidden = !ex;
@@ -120,6 +124,12 @@ $('key-form').onsubmit = (e) => {
 };
 $('key').oninput = () => ($('key-error').hidden = true);
 $('key-clear').onclick = () => chrome.storage.local.remove(['apiKey', 'aiStatus']);
+$('block-form').onsubmit = (e) => {
+  e.preventDefault();
+  const list = [...new Set($('block').value.split('\n').map((l) => l.trim()).filter(Boolean))];
+  chrome.storage.local.set({ blocklist: list });
+  $('block').blur();
+};
 $('ex-clear').onclick = () => chrome.storage.local.set({ exceptions: [] });
 
 chrome.storage.onChanged.addListener(render);

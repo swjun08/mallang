@@ -3,9 +3,9 @@
   "name": "말랑 - 댓글을 말랑하게",
   "version": "0.1.0",
   "minimum_chrome_version": "111",
-  "description": "유튜브·인스타그램 댓글의 의견은 남기고 공격적인 표현만 걷어내 보여 줘요. 원문은 언제든 다시 볼 수 있어요.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://api.anthropic.com/*"],
+  "description": "블로그·뉴스·커뮤니티·유튜브 등 모든 사이트 글의 공격적인 표현만 걷어내 보여 줘요. 원문은 언제든 다시 볼 수 있어요.",
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "src/background.js" },
   "action": {
     "default_title": "말랑",
@@ -15,13 +15,14 @@
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*", "https://www.instagram.com/*"],
+      "matches": ["http://*/*", "https://*/*"],
+      "all_frames": true,
       "js": ["src/dict.js", "src/filter.js", "src/content.js", "src/coach.js"],
       "css": ["src/content.css"],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
-    { "resources": ["assets/*.png", "icons/*.png", "fonts/*.woff2"], "matches": ["https://www.youtube.com/*", "https://www.instagram.com/*"] }
+    { "resources": ["assets/*.png", "icons/*.png", "fonts/*.woff2", "blocked/*"], "matches": ["<all_urls>"] }
   ]
 }
