@@ -275,7 +275,12 @@
     render(el);
   }
 
+  // 로그인 화면(비밀번호 칸)은 개인 정보가 많아 AI로 보내지 않는다. 메일·은행·관공서는 manifest exclude_matches로 아예 안 들어간다.
+  // 보내기 직전에도 다시 본다: 글을 모은 뒤에 로그인 창이 뜰 수 있다
+  const secret = () => WEB && !!document.querySelector('input[type="password"]');
+
   async function flush() {
+    if (secret()) return void (queue = []);
     const batch = queue.splice(0, BATCH);
     if (queue.length) flushTimer = setTimeout(flush, 250);
     const texts = [...new Set(batch.map((el) => recs.get(el)?.text).filter(Boolean))];
@@ -396,8 +401,7 @@
     if (!chrome.runtime?.id) return teardown();
     if (!ready) return;
     if (IG) tagInstagram();
-    // 로그인 화면(비밀번호 칸)은 개인 정보가 많아 AI로 보내지 않는다. 메일·은행·관공서는 manifest exclude_matches로 아예 안 들어간다
-    if (WEB && document.body && !document.querySelector('input[type="password"]')) tagWeb();
+    if (WEB && document.body && !secret()) tagWeb();
     for (const el of document.querySelectorAll(COMMENT)) {
       const text = textOf(el);
       const rec = recs.get(el);
