@@ -3,7 +3,7 @@ const HINT = { 1: '욕설·혐오만 바꿔요', 2: '욕설·비하에 조롱까
 const today = () => new Date().toLocaleDateString('sv');
 
 async function render() {
-  const s = await chrome.storage.local.get(['enabled', 'level', 'apiKey', 'exceptions', 'stats', 'usage', 'aiStatus', 'blocklist']);
+  const s = await chrome.storage.local.get(['enabled', 'level', 'apiKey', 'exceptions', 'stats', 'usage', 'aiStatus', 'blocklist', 'blockError']);
   const enabled = s.enabled !== false;
   const level = s.level || 2;
   const st = s.stats?.day === today() ? s.stats : { softened: 0, hidden: 0, types: {} };
@@ -55,6 +55,8 @@ async function render() {
   const block = s.blocklist || [];
   if (document.activeElement !== $('block')) $('block').value = block.join('\n');
   $('block-count').textContent = block.length ? `${block.length}개` : '';
+  $('block-error').textContent = s.blockError || '';
+  $('block-error').hidden = !s.blockError;
 
   const ex = s.exceptions?.length || 0;
   $('ex-row').hidden = !ex;

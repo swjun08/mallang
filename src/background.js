@@ -142,13 +142,28 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
 
 // 사이트 차단: 팝업에서 고친 목록(blocklist)을 크롬 규칙으로 바꿔 끼운다. 말랑 끄기 스위치와 상관없이 늘 막는다.
 importScripts('block.js');
-async function syncBlock() {
-  const { blocklist = [] } = await chrome.storage.local.get('blocklist');
-  const old = await chrome.declarativeNetRequest.getDynamicRules();
-  await chrome.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: old.map((r) => r.id),
-    addRules: MallangBlock.rules(blocklist, chrome.runtime.getURL('blocked/blocked.html')),
-  });
+// 크롬이 못 받는 줄이 하나라도 있으면 규칙 전체가 거절되므로, 줄마다 미리 확인해 빼고 팝업에 알린다(blockError).
+// 저장이 연달아 와도 앞의 갱신이 끝난 뒤 돌게 줄을 세운다(규칙 번호가 겹치지 않게).
+let blockSync = Promise.resolve();
+function syncBlock() {
+  return (blockSync = blockSync.then(async () => {
+    const { blocklist = [] } = await chrome.storage.local.get('blocklist');
+    const page = chrome.runtime.getURL('blocked/blocked.html');
+    const ok = [], bad = [];
+    for (const line of blocklist) {
+      const re = MallangBlock.toRegex(line);
+      if (!re) continue;
+      ((await chrome.declarativeNetRequest.isRegexSupported({ regex: re })).isSupported ? ok : bad).push(line);
+    }
+    try {
+      const old = await chrome.declarativeNetRequest.getDynamicRules();
+      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((r) => r.id), addRules: MallangBlock.rules(ok, page) });
+      await chrome.storage.local.set({ blockError: bad.length ? `쓸 수 없는 줄: ${bad.join(', ')}` : '' });
+    } catch (e) {
+      await chrome.storage.local.set({ blockError: `차단 목록을 적용하지 못했어요: ${e.message}` });
+    }
+  }).catch(() => {}));
 }
 chrome.runtime.onInstalled.addListener(syncBlock);
+chrome.runtime.onStartup.addListener(syncBlock);
 chrome.storage.onChanged.addListener((c) => c.blocklist && syncBlock());

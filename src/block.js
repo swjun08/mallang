@@ -11,10 +11,14 @@
     const p = line.trim().toLowerCase().replace(/^[a-z]+:\/\//, '');
     if (!p || p.startsWith('#') || /^\*+$/.test(p)) return null; // 빈 줄·주석·"전부 막기"는 건너뛴다
     const cut = p.indexOf('/');
-    const host = cut < 0 ? p : p.slice(0, cut);
+    let host = (cut < 0 ? p : p.slice(0, cut)).replace(/\.$/, '');
     const path = cut < 0 ? '' : p.slice(cut);
+    if (!host.includes('*')) {
+      try { host = new URL('https://' + host).hostname; } catch { return null; } // 한글 도메인 → xn--(크롬이 보는 모양)
+    }
     const h = host.includes('*') ? esc(host) : '([^/]*\\.)?' + esc(host);
-    return '^https?://' + h + '(:\\d+)?' + (path ? esc(path) + '.*' : '([/?#].*)?') + '$';
+    // 주소 끝 점(example.com./)으로 돌아가지 못하게 \.?
+    return '^https?://' + h + '\\.?(:\\d+)?' + (path ? esc(path) + '.*' : '([/?#].*)?') + '$';
   }
 
   function rules(lines, page) {
