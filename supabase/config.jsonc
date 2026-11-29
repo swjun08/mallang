@@ -466,8 +466,9 @@
   },
 
   "functions": {
-    // judge는 말랑 토큰(s_…/t_…)으로 직접 확인한다. Supabase의 JWT 검사는 새 공개 키(sb_publishable_…)를
-    // 읽지 못해서 꺼 둔다.
+    // judge는 말랑 토큰(s_…/t_…)으로 직접 확인한다. 확장은 공개 키를 apikey 헤더로만 보내고 Authorization에
+    // JWT를 싣지 않으므로(새 공개 키 sb_publishable_…는 JWT가 아니다) Supabase의 JWT 검사는 끈다.
+    // 배포할 때도 같은 뜻으로 --no-verify-jwt를 준다(scripts/deploy.sh).
     "judge": {
       "verify_jwt": false
     }

@@ -38,11 +38,17 @@ async function render() {
 
   // AI가 막 실패했을 때만 알린다(예전 실패가 며칠씩 남아 있지 않게 30분). 꺼 둔 동안은 가리는 것도 없으니 말하지 않는다.
   const st = s.aiStatus;
-  // 오늘 쓸 양을 다 쓴 날은 그날 내내 알린다(왜 안 바뀌는지 나중에 열어 봐도 알 수 있게).
+  // 오늘 쓸 양을 다 쓴 날은 그날 내내, 선생님 Claude 키가 없거나 맞지 않으면 키가 들어올 때까지 알린다
+  // (왜 안 바뀌는지 나중에 열어 봐도 알 수 있게. 키가 들어오면 배경이 이 알림을 지운다).
   const quotaToday = st?.code === 'QUOTA' && MallangSettings.serverDay(st.at) === MallangSettings.serverDay();
-  $('ai').hidden = !(e.enabled && st && st.ok === false && (quotaToday || Date.now() - (st.at || 0) < 30 * 60e3));
+  const failing = e.enabled && st?.ok === false && (quotaToday || st.code === 'NO_KEY' || Date.now() - (st.at || 0) < 30 * 60e3);
+  // 서버가 알려 준 선생님 키 상태(me.ai: 없음 null · 맞지 않음 bad · 크레딧 없음 low)로는 판별을 해 보기 전에도 알린다.
+  // 방금 AI가 잘 돌았으면(서버에 예비 키가 있는 곳) 알리지 않는다. 옛 서버처럼 me.ai가 아예 없으면 모른다고 본다.
+  const why = me.ai === undefined ? null : !me.ai ? '' : me.ai.bad ? 'bad_key' : me.ai.low ? 'no_credit' : null;
+  const keyNote = e.enabled && why !== null && !st?.ok && !(failing && st.code !== 'NO_KEY');
+  $('ai').hidden = !(failing || keyNote);
   // 무슨 일인지는 배경이 적어 준다(aiStatus.message): 양을 다 썼는지, 서버에 못 닿았는지, AI가 바쁜지
-  $('ai').textContent = st?.message || 'AI 연결에 문제가 있어요. 그동안은 욕설만 가려요.';
+  $('ai').textContent = keyNote ? MallangSettings.noKey(!student, why) : st?.message || 'AI 연결에 문제가 있어요. 그동안은 욕설만 가려요.';
 
   rank(student ? s.rank : null);
   $('manage').hidden = student;

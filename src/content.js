@@ -245,9 +245,14 @@
   // 댓글 머리는 레이아웃마다 다르다: 영상 아래 댓글(ytd-comments-header-renderer, 화면 읽기 전용 사본이 하나 더 있음)
   // 또는 오른쪽 패널(engagement panel 제목줄). 실제로 보이는 쪽에 붙인다.
   const HEADER = 'ytd-comments-header-renderer #title, ytd-engagement-panel-section-list-renderer[target-id*="comments"] #title-container';
-  const trouble = () => (quotaDay === S.serverDay() || settings.aiError?.code === 'QUOTA'
-    ? '오늘 AI가 쓸 수 있는 양을 다 썼어요. 새로 보는 글은 욕설만 가려요'
-    : 'AI 연결에 문제가 있어 욕설만 가리고 있어요');
+  // 사전만으로 동작하는 까닭: 오늘 양을 다 씀 · 선생님 Claude 키가 없거나 맞지 않거나 크레딧이 떨어짐(NO_KEY) · 그 밖의 연결 문제
+  const trouble = () => {
+    const e = settings.aiError;
+    if (quotaDay === S.serverDay() || e?.code === 'QUOTA') return '오늘 AI가 쓸 수 있는 양을 다 썼어요. 새로 보는 글은 욕설만 가려요';
+    if (failed === 'NO_KEY') return S.noKey(stored.auth?.role === 'teacher', failedWhy);
+    if (e?.code === 'NO_KEY') return S.noKey(stored.auth?.role === 'teacher', e.detail);
+    return 'AI 연결에 문제가 있어 욕설만 가리고 있어요';
+  };
   let headerQueued = false;
   function queueHeader() {
     if (headerQueued) return;
@@ -294,8 +299,9 @@
   const roomy = () => TOP || (innerWidth >= 600 && innerHeight >= 400);
   let waiting = 0; // 서버 답을 기다리는 글 수
   let failed = ''; // 마지막 묶음이 실패했으면 그 코드
+  let failedWhy = ''; // NO_KEY일 때 까닭(bad_key · no_credit)
   let told = 0; // 지난번까지 알린 "바꾼 글" 수
-  let troubleTold = false; // 연결 문제는 풀릴 때까지 한 번만 알린다
+  let troubleTold = ''; // 마지막으로 알린 연결 문제. 같은 문제는 풀릴 때까지 한 번만, 까닭이 바뀌면 다시 알린다
   let toastEl = null;
   let toastTimer = 0;
   let toastMode = ''; // '' 없음 · soon 곧 띄움 · busy 살펴보는 중 · note 결과를 잠깐 알림
@@ -316,9 +322,9 @@
     const shown = toastMode === 'busy';
     const n = videoCount - told;
     told = videoCount;
-    if (failed && !troubleTold) {
-      troubleTold = true;
-      showToast('note', 'shy', trouble(), 4000);
+    if (failed && troubleTold !== trouble()) {
+      troubleTold = trouble();
+      showToast('note', 'shy', troubleTold, 4000);
     } else if (!failed && shown && n > 0) showToast('note', 'happy', `글 ${n}개를 바꾸거나 가렸어요`, 2500);
     else hideToast();
   }
@@ -482,10 +488,12 @@
       res = { ok: false }; // 확장이 다시 로드됐을 때 등
     }
     // quota: 오늘 쓸 양이 찼다 — 줄 수 있는 판정만 오고 나머지는 비어(null) 온다. 빈 글은 사전으로 보고, 오늘은 더 묻지 않는다.
-    if (res?.ok && !res.quota) failed = '', troubleTold = false;
+    // no_key: 선생님 키로 못 물었다 — 저장된 판정만 오고 나머지는 null. 키가 없을 때(NO_KEY)와 같이 30초 쉬었다 다시 묻는다.
+    if (res?.ok && !res.quota && !res.no_key) failed = '', troubleTold = '';
     else if (res?.code === 'AUTH') failed = ''; // 반에서 내보내졌다 — 배경이 로그아웃시키고, 사전만으로 이어 간다
     else {
-      failed = res?.ok ? 'QUOTA' : res?.code || 'HTTP';
+      failed = res?.no_key ? 'NO_KEY' : res?.ok ? 'QUOTA' : res?.code || 'HTTP';
+      failedWhy = res?.detail || '';
       if (failed === 'QUOTA') quotaDay = S.serverDay();
       else {
         aiPausedUntil = Date.now() + 30000;
@@ -495,7 +503,7 @@
     }
     texts.forEach((t, i) => {
       const r = res?.ok ? res.results[i] ?? null : null; // null: 그 글은 판정이 없다(한도·실패) → 사전으로 본다
-      if (res?.ok) cache.set(t, r);
+      if (res?.ok && (r || !res.no_key)) cache.set(t, r); // 키 때문에 못 물은 글은 기억하지 않는다(쉬는 시간이 끝나면 다시 묻는다)
       answer(t, r);
     });
   }

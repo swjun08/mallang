@@ -1,4 +1,4 @@
--- 내 컴퓨터에서만 쓰는 가상 데이터. `supabase start`·`supabase db reset` 때만 들어가고, 실제 서버에는 넣지 않는다.
+-- 내 컴퓨터에서만 쓰는 가상 데이터. scripts/local-stack.sh up 때만 들어가고(Supabase CLI를 쓰면 supabase db reset 때도), 실제 서버에는 넣지 않는다.
 -- 랭킹·관리 화면에 보여 줄 숫자가 있도록 가상의 학교 하나(반 6개, 지난달 1일부터 오늘까지)를 만든다.
 -- 학교·선생님·학생 이름과 숫자는 모두 지어낸 것이다. 로그인 정보는 supabase/.env.example에 있다.
 

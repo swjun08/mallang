@@ -20,7 +20,12 @@
     QUOTA: '오늘 AI가 쓸 수 있는 양을 다 썼어요. 새로 보는 글은 내일까지 욕설만 가려요.',
     BAD_REQUEST: '요청을 처리하지 못했어요. 다시 해 주세요.',
     MANAGED: '학교에서 반을 정해 둔 기기예요. 곧 알아서 반에 들어가요. 계속 안 되면 선생님께 알려 주세요.',
-    NO_KEY: '서버에 AI가 아직 연결되지 않았어요. 욕설만 가리고 있어요.',
+    NO_KEY: '선생님이 AI 키를 넣으면 말투도 바꿔 줘요 · 지금은 욕설만 가려요',
+    KEY_FORMAT: 'Claude API 키가 아닌 것 같아요. sk-ant-로 시작하는 키를 통째로 붙여 넣어 주세요.',
+    KEY_KIND: '관리자 키나 로그인 토큰은 쓸 수 없어요. Claude Console → API Keys에서 만든 키를 넣어 주세요.',
+    KEY_WRONG: 'Anthropic이 이 키를 받지 않았어요. 지운 키는 아닌지, 끝까지 다 복사했는지 확인해 주세요.',
+    KEY_SLOW: '키 확인을 너무 자주 했어요. 한 시간쯤 뒤에 다시 해 주세요.',
+    KEY_CHECK: '지금은 키를 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.',
     AI: 'AI 연결에 문제가 있어 욕설만 가리고 있어요.',
     NO_SERVER: '아직 말랑 서버가 연결되지 않았어요.',
     NETWORK: '서버에 닿지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.',
@@ -29,11 +34,12 @@
   const fail = (code, more) => Object.assign(new Error(code), { code, ...more });
 
   // AI 판별이 실패했을 때 팝업과 페이지에 보여 줄 말. 무슨 일인지와, 그동안 말랑이 뭘 하는지를 같이 알린다.
-  // detail은 서버가 준 실패 종류다: bad_key · "529 overloaded_error" · connection · bad_output · db
-  function sayAi(code, detail = '') {
+  // detail은 서버가 준 실패 종류다: bad_key · no_credit · "529 overloaded_error" · connection · bad_output · db
+  // NO_KEY: 이 반 선생님이 Claude 키를 아직 안 넣었거나(detail 없음), 넣은 키를 Anthropic이 받지 않았거나(bad_key), 그 키 계정의 크레딧이 떨어졌다(no_credit)
+  function sayAi(code, detail = '', teacher = false) {
+    if (code === 'NO_KEY') return MallangSettings.noKey(teacher, detail);
     const why =
       code === 'QUOTA' ? '오늘 AI가 쓸 수 있는 양을 다 썼어요.'
-      : code === 'NO_KEY' || detail === 'bad_key' ? '서버에 AI가 아직 연결되지 않았어요.'
       : code === 'NETWORK' || code === 'NO_SERVER' || detail === 'connection' ? '서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.'
       : /^(429|5\d\d)\b/.test(detail) ? 'AI가 잠깐 바빠요. 조금 뒤에 다시 물어볼게요.'
       : 'AI 연결에 문제가 있어요.';
@@ -64,9 +70,11 @@
     try {
       res = await fetch(url.replace(/\/+$/, '') + path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', apikey: key, authorization: `Bearer ${key}` },
+        // 공개 키는 apikey 헤더로 보낸다. 새 공개 키(sb_publishable_…)는 JWT가 아니라서 Authorization에 실으면
+        // JWT로 검사하는 곳에서 막힐 수 있으니 싣지 않고, 예전 anon 키(JWT, eyJ…)만 Authorization에도 싣는다.
+        headers: { 'content-type': 'application/json', apikey: key, ...(String(key || '').startsWith('eyJ') && { authorization: `Bearer ${key}` }) },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(60000), // judge는 다시 묻기까지 최대 50초쯤 걸린다
       });
     } catch {
       throw fail('NETWORK');
@@ -82,6 +90,8 @@
     rpc: (fn, args = {}) => post(`/rest/v1/rpc/${fn}`, args),
     // draft: 쓰는 중인 글(작성 도우미) — 서버가 판정을 남기지도, 살펴본 글로 세지도 않는다
     judge: (token, texts, draft) => post('/functions/v1/judge', { token, texts, ...(draft && { draft: true }) }),
+    // 선생님이 붙인 Claude 키: 서버가 Anthropic에 맞는지 물어본 뒤 잠가서 저장한다. 돌려받는 건 { ai: { hint, added, bad, low } }뿐이다.
+    saveKey: (token, key) => post('/functions/v1/judge', { action: 'key', token, key }),
     say: (code) => SAY[code] || SAY.HTTP,
     sayAi,
   };

@@ -1,5 +1,6 @@
 // 말랑의 일꾼(서비스 워커). 서버와 말하는 건 여기뿐이다 — 화면과 content script는 메시지로 부탁하고, 토큰은 여기서만 붙인다.
 // 글 판별은 서버가 한다(모델·프롬프트·Claude 키 모두 서버에 있다 — supabase/README.md). 확장에는 키가 없다.
+// 선생님이 관리 화면에서 붙인 키도 서버로 한 번 보내고 끝이다(이 기기에 남기지 않는다).
 importScripts('config.js', 'filter.js', 'settings.js', 'api.js', 'block.js');
 
 const A = globalThis.MallangApi;
@@ -12,24 +13,55 @@ const bad = (code = 'BAD_REQUEST') => Object.assign(new Error(code), { code });
 
 const MINE = ['enabled', 'level', 'exceptions', 'stats']; // 이 기기를 쓰던 사람이 남긴 것 — 사람이 바뀌면 물려주지 않는다(함께 쓰는 컴퓨터)
 
-async function signIn(role, { token, me }) {
+// 토큰(로그인 열쇠)은 이 일꾼만 여는 IndexedDB에 둔다. chrome.storage.local은 웹페이지에 들어간 content script도 읽을 수 있어서,
+// 거기 두면 content script가 뚫렸을 때 선생님 계정을 통째로 쓸 수 있다.
+function idb(mode, fn) {
+  return new Promise((done, fail) => {
+    const open = indexedDB.open('mallang', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('kv', mode);
+      const req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => (db.close(), done(req.result));
+      tx.onerror = tx.onabort = () => (db.close(), fail(tx.error));
+    };
+  });
+}
+// 예전 판은 토큰을 chrome.storage.local(authToken)에 두었다. 처음 한 번 옮기고 지운다.
+let moved = null;
+const move = () => (moved ||= (async () => {
+  const { authToken } = await local.get('authToken');
+  if (authToken) await idb('readwrite', (kv) => kv.put(authToken, 'token'));
+  await local.remove('authToken');
+})().catch((e) => ((moved = null), Promise.reject(e))));
+async function token() {
+  await move();
+  return (await idb('readonly', (kv) => kv.get('token'))) || null;
+}
+const setToken = async (t) => (await move(), idb('readwrite', (kv) => (t ? kv.put(t, 'token') : kv.delete('token'))));
+
+async function signIn(role, { token: t, me }) {
   await local.remove(['policy', 'rank', 'outbox', 'aiStatus', 'notice', ...MINE]);
-  await local.set({ authToken: token, auth: { role, me }, ...(role === 'student' && { policy: me.policy }) });
+  await setToken(t);
+  await local.set({ auth: { role, me }, ...(role === 'student' && { policy: me.policy }) });
 }
 
-// token을 주면 그 토큰으로 로그인해 있을 때만 지운다(그새 다시 로그인했으면 건드리지 않는다)
-async function signOut(token) {
-  if (token && (await local.get('authToken')).authToken !== token) return;
+// t를 주면 그 토큰으로 로그인해 있을 때만 지운다(그새 다시 로그인했으면 건드리지 않는다)
+async function signOut(t) {
+  if (t && (await token()) !== t) return;
   // 끄기는 반 안에서만 고를 수 있으니, 나오면 켜진 상태로 돌아간다(첫 화면에는 다시 켤 스위치가 없다)
-  await local.remove(['auth', 'authToken', 'policy', 'rank', 'outbox', 'aiStatus', 'notice', ...MINE]);
+  await setToken(null);
+  await local.remove(['auth', 'policy', 'rank', 'outbox', 'aiStatus', 'notice', ...MINE]);
 }
 
 // 서버가 이 토큰을 모른다고 했다(반에서 내보내졌거나, 반이 지워졌거나, 로그인 기간이 끝났다).
 // 이 기기도 로그아웃하고, 왜 첫 화면으로 돌아왔는지 팝업과 시작 화면에 한 줄 남긴다(다시 들어오면 지워진다).
-async function kicked(token) {
-  const { auth, authToken } = await local.get(['auth', 'authToken']);
-  if (authToken !== token) return;
-  await signOut(token);
+async function kicked(t) {
+  const { auth } = await local.get('auth');
+  if ((await token()) !== t) return;
+  await signOut(t);
   await local.set({
     notice: {
       at: Date.now(),
@@ -43,10 +75,12 @@ async function kicked(token) {
 }
 
 // 토큰을 붙여 서버 함수를 부른다. 서버가 모르는 토큰이라고 하면 이 기기도 로그아웃한다.
+// ai_key_save만 판별 함수(judge)로 간다: 서버가 Anthropic에 키를 확인한 뒤 저장한다.
 async function call(fn, args = {}) {
-  const { authToken } = await local.get('authToken');
+  const authToken = await token();
   if (!authToken) throw bad('AUTH');
   try {
+    if (fn === 'ai_key_save') return await A.saveKey(authToken, String(args.p_key || ''));
     return await A.rpc(fn, { ...args, p_token: authToken });
   } catch (e) {
     if (e.code === 'AUTH' && e.server) await kicked(authToken);
@@ -62,16 +96,16 @@ const SIGN_IN = {
   reset: (m) => A.rpc('teacher_reset', { p_email: m.email, p_recovery: m.recovery, p_password: m.password }),
   // 학생 기기가 다시 들어올 때는 갖고 있던 토큰을 같이 보낸다: 같은 반이면 자리를 이어 쓰고, 다른 반이면 앞 반의 자리를 비운다
   join: (m, was) => A.rpc('student_join', {
-    p_code: code(m.code), p_name: String(m.name || '').trim(), ...(was.auth?.role === 'student' && was.authToken && { p_old_token: was.authToken }),
+    p_code: code(m.code), p_name: String(m.name || '').trim(), ...(was.auth?.role === 'student' && was.token && { p_old_token: was.token }),
   }),
 };
 
 async function authOp(m) {
-  const was = await local.get(['auth', 'authToken']);
-  const leave = () => A.rpc(was.auth?.role === 'teacher' ? 'teacher_logout' : 'student_leave', { p_token: was.authToken }).catch(() => {});
+  const was = { auth: (await local.get('auth')).auth, token: await token() };
+  const leave = () => A.rpc(was.auth?.role === 'teacher' ? 'teacher_logout' : 'student_leave', { p_token: was.token }).catch(() => {});
   if (m.op === 'logout') {
     // 그동안 센 숫자를 마지막으로 보내고 나간다. 서버에 못 닿아도 이 기기에서는 로그아웃한다.
-    if (was.authToken) {
+    if (was.token) {
       await sync().catch(() => {});
       await leave();
     }
@@ -90,7 +124,7 @@ async function authOp(m) {
   if (!SIGN_IN[m.op]) throw bad();
   const r = await SIGN_IN[m.op](m, was);
   // 다른 계정으로 바꿔 들어오면 앞 계정은 서버에서도 정리한다(학생이 다시 들어온 경우는 서버가 예전 토큰으로 이미 정리했다)
-  if (was.authToken && !(m.op === 'join' && was.auth?.role === 'student')) leave();
+  if (was.token && !(m.op === 'join' && was.auth?.role === 'student')) leave();
   const role = m.op === 'join' ? 'student' : 'teacher';
   await signIn(role, r);
   if (role === 'student') sync().catch(() => {}); // 우리 반 순위를 바로 받아 둔다
@@ -98,7 +132,8 @@ async function authOp(m) {
 }
 
 // 관리 화면이 부르는 서버 함수. 여기 적힌 것만, 선생님일 때만 통한다(랭킹은 학생도 본다).
-const TEACHER_FNS = ['teacher_update', 'policy_set', 'class_create', 'class_rename', 'class_new_code', 'class_delete', 'member_list', 'member_remove'];
+const TEACHER_FNS = ['teacher_update', 'policy_set', 'class_create', 'class_rename', 'class_new_code', 'class_delete', 'member_list', 'member_remove',
+  'ai_key_save', 'ai_key_delete'];
 async function api({ fn, args }) {
   const { auth } = await local.get('auth');
   if (!(fn === 'ranking' && auth) && !(auth?.role === 'teacher' && TEACHER_FNS.includes(fn))) throw bad();
@@ -148,13 +183,17 @@ async function count({ delta }) {
 let syncing = null;
 const sync = () => (syncing ||= doSync().finally(() => (syncing = null)));
 async function doSync() {
-  const { auth, authToken } = await local.get(['auth', 'authToken']);
+  const { auth } = await local.get('auth');
+  const authToken = await token();
   if (!auth || !authToken) return { me: null };
   session.set({ syncedAt: Date.now() }).catch(() => {});
-  const same = async () => (await local.get('authToken')).authToken === authToken; // 기다리는 사이 로그아웃했으면 되살리지 않는다
+  const same = async () => (await token()) === authToken; // 기다리는 사이 로그아웃했으면 되살리지 않는다
   if (auth.role === 'teacher') {
     const me = await call('teacher_me');
-    if (await same()) await local.set({ auth: { role: 'teacher', me } });
+    if (await same()) {
+      await local.set({ auth: { role: 'teacher', me } });
+      await keyCame(me);
+    }
     return { me };
   }
   await boxLock;
@@ -164,8 +203,18 @@ async function doSync() {
   const any = Object.keys(sent).length > 0;
   const { me, rank } = await call('student_sync', { p_stats: any ? sent : null });
   if (any) await addOutbox(sent, -1); // 보낸 만큼만 뺀다(보내는 사이에 더 센 숫자는 남는다)
-  if (await same()) await local.set({ auth: { role: 'student', me }, policy: me.policy, rank });
+  if (await same()) {
+    await local.set({ auth: { role: 'student', me }, policy: me.policy, rank });
+    await keyCame(me);
+  }
   return { me, rank };
+}
+
+// 키가 없다는 답(NO_KEY)을 받은 뒤 선생님이 맞는 키를 넣었으면 그 알림을 지운다. 30초 쉬는 것도 같이 풀려서 다음 글부터 바로 AI가 본다.
+// (크레딧이 떨어진 키는 충전한 뒤 서버가 한 번 써 봐야 풀린다. 그건 30초 뒤 다음 판별이 한다.)
+async function keyCame(me) {
+  const { aiStatus } = await local.get('aiStatus');
+  if (aiStatus?.code === 'NO_KEY' && me.ai && !me.ai.bad && !me.ai.low) await local.remove('aiStatus');
 }
 
 // ── 판별 ─────────────────────────────────────────────────
@@ -192,30 +241,35 @@ function remember(texts, results) {
 
 async function judge({ texts, draft }) {
   if (!Array.isArray(texts) || !texts.length || texts.length > 40 || texts.some((t) => typeof t !== 'string')) throw bad();
-  const { authToken, aiStatus } = await local.get(['authToken', 'aiStatus']);
+  const { aiStatus, auth } = await local.get(['aiStatus', 'auth']);
+  const authToken = await token();
   if (!authToken) throw bad('AUTH');
   // 오늘 쓸 양을 다 썼다는 답을 받았으면 날이 바뀔 때까지 새 글을 묻지 않는다(탭이 여러 개여도 서버를 두드리지 않게)
   if (aiStatus?.code === 'QUOTA' && MallangSettings.serverDay(aiStatus.at) === MallangSettings.serverDay()) throw bad('QUOTA');
   // 방금 실패했으면 30초 동안은 기기 전체가 묻지 않는다(화면마다 따로 쉬면 새로 여는 화면이 또 묻고 또 흐려진다)
-  if (aiStatus?.ok === false && aiStatus.code !== 'QUOTA' && Date.now() - aiStatus.at < 30000) throw bad(aiStatus.code);
+  if (aiStatus?.ok === false && aiStatus.code !== 'QUOTA' && Date.now() - aiStatus.at < 30000) throw Object.assign(bad(aiStatus.code), { detail: aiStatus.detail });
   used();
   const started = Date.now();
   try {
     const res = await A.judge(authToken, texts.map((t) => t.slice(0, 1000)), !!draft);
     const results = texts.map((_, i) => res?.results?.[i] ?? null);
     // quota: 오늘 쓸 양이 찼다. 이번 묶음에서 줄 수 있는 판정은 왔고 나머지는 null이다(사전으로 본다). 오늘은 더 묻지 않는다.
+    // no_key: 선생님 키가 없거나 맞지 않거나 크레딧이 떨어져 새 글은 못 물었다(저장된 판정만 왔다). 키가 없을 때와 똑같이 알린다.
     // null은 그 글만 판정에 실패했다는 뜻이기도 하다 — 마찬가지로 사전으로 본다.
+    const detail = res?.no_key ? String(res.detail || '') : '';
     await local.set({
-      aiStatus: res?.quota
+      aiStatus: res?.no_key
+        ? { ok: false, code: 'NO_KEY', detail, message: A.sayAi('NO_KEY', detail, auth?.role === 'teacher'), at: Date.now() }
+        : res?.quota
         ? { ok: false, code: 'QUOTA', detail: '', message: A.sayAi('QUOTA'), at: Date.now() }
         : { ok: true, ms: Date.now() - started, at: Date.now() },
     });
     if (!draft) remember(texts, results); // 쓰는 중인 글은 이 기기에도 남기지 않는다
-    return { results, ...(res?.quota && { quota: true }) };
+    return { results, ...(res?.quota && { quota: true }), ...(res?.no_key && { no_key: true, detail }) };
   } catch (e) {
     if (e.code === 'AUTH' && e.server) await kicked(authToken);
     // 실패 이유를 남겨 댓글창 머리와 팝업에서 보여 준다(message는 팝업에 그대로 적는 말, detail은 서버가 준 실패 종류)
-    else await local.set({ aiStatus: { ok: false, code: e.code || 'HTTP', detail: e.detail || '', message: A.sayAi(e.code, e.detail), at: Date.now() } });
+    else await local.set({ aiStatus: { ok: false, code: e.code || 'HTTP', detail: e.detail || '', message: A.sayAi(e.code, e.detail, auth?.role === 'teacher'), at: Date.now() } });
     throw e;
   }
 }
@@ -241,6 +295,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     (e) => send({
       ok: false,
       code: e.code || 'HTTP',
+      ...(e.code === 'NO_KEY' && { detail: e.detail || '' }), // 키가 없음 · 맞지 않음(bad_key) · 크레딧이 떨어짐(no_credit)
       // 로그인해 있는 사람이 비밀번호를 다시 넣는 자리(바꾸기·계정 지우기)에서는 "이메일이나"가 맞지 않는다
       message: ['password', 'delete'].includes(msg.op) && e.code === 'BAD_LOGIN' ? '지금 비밀번호가 맞지 않아요.' : A.say(e.code),
     })
@@ -315,8 +370,8 @@ async function doJoin() {
   ]);
   if (!m) return;
   const want = code(m.classCode);
-  const { managed, authToken } = await local.get(['managed', 'authToken']);
-  const joined = !!authToken && managed?.code === want;
+  const { managed } = await local.get('managed');
+  const joined = !!(await token()) && managed?.code === want;
   await local.set({ managed: { locked: !!want, ...(joined && { code: want }) } });
   if (!want || joined || (await session.get('refused')).refused === want) return;
   try {

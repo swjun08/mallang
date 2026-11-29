@@ -85,6 +85,8 @@ const gated = (op, next) => ({
     step = 'choose';
     for (const id of ['login', 'signup', 'reset']) $(id).reset();
     dirty.block = dirty.account = false; // 앞 계정이 치다 만 설정이 다음 계정에 남지 않게
+    aiEdit = aiAsk = false;
+    $('ai-form').reset(); // 붙여 넣다 만 Claude 키도
     hold = next;
     $('recovery').textContent = res.recovery || '';
     // 비밀번호를 다시 정하면 복구 코드도 새로 나온다. 가입 때와 같은 화면이면 "이미 적어 둔 코드"로 알고 넘기기 쉽다.
@@ -214,7 +216,16 @@ const PANEL = {
     wire(form, { need: ['name'], go: (v) => api('class_rename', { p_class: c.id, p_name: v.name }), done: () => shut(c) });
     return form;
   },
-  code: (c) => ask(c, '코드를 새로 만들까요? 지금 코드는 못 쓰게 돼요. 이미 들어온 학생은 그대로예요.', '새로 만들기', () => api('class_new_code', { p_class: c.id })),
+  // 코드가 모르는 사람에게 퍼졌으면 들어와 있는 기기도 함께 내보낼 수 있다(내보낸 기기는 새 코드로 다시 들어온다)
+  code(c) {
+    const kick = h('input', { type: 'checkbox', name: 'kick' });
+    const [p, btns, err] = ask(c, '코드를 새로 만들까요? 지금 코드는 못 쓰게 돼요. 이미 들어온 학생은 그대로예요.', '새로 만들기',
+      () => api('class_new_code', { p_class: c.id, ...(kick.checked && { p_kick: true }) }));
+    kick.onchange = () => (p.textContent = kick.checked
+      ? '코드를 새로 만들고 들어와 있는 기기를 모두 내보낼까요? 학생들은 새 코드로 다시 들어와야 해요.'
+      : '코드를 새로 만들까요? 지금 코드는 못 쓰게 돼요. 이미 들어온 학생은 그대로예요.');
+    return [p, h('label', { class: 'check' }, kick, '들어와 있는 기기도 모두 내보내기(코드가 모르는 사람에게 퍼졌을 때)'), btns, err];
+  },
   delete: (c) => ask(c, `이 반을 지울까요? ‘${c.name}’의 학생과 기록이 함께 지워지고 되돌릴 수 없어요.`, '지우기', () => api('class_delete', { p_class: c.id }), true),
   members(c) {
     const list = members[c.id];
@@ -423,6 +434,7 @@ function setPolicy(patch) {
 }
 
 function renderSettings() {
+  renderAi();
   const p = { ...me().policy, ...want };
   if (!dirty.block) $('block').value = p.blocklist.join('\n');
   paintBlock();
@@ -488,6 +500,83 @@ $('lock').onchange = (e) => {
 };
 $('pause').onchange = (e) => pick('pause', { allow_pause: e.target.checked });
 $('hours').onchange = (e) => pick('hours', { school_hours_only: e.target.checked });
+
+// ── AI 연결(선생님의 Claude API 키) ──────────────────────
+// 서버는 키 원문을 돌려주지 않는다. me().ai는 { hint: 'sk-ant-…ab12', added: '2026-11-29', bad, low } 또는 null.
+// bad: 넣어 둔 키를 Anthropic이 받지 않았다(지웠거나 막힌 키) — 다시 넣어 달라고 한다.
+// low: 키는 맞는데 그 계정의 크레딧이 떨어졌다 — 충전하면 다시 돈다(서버가 계속 써 보고 되면 풀어 준다).
+let aiEdit = false; // 키가 있는데 다른 키로 바꾸는 중
+let aiAsk = false;  // "키 지우기"를 한 번 눌러 되묻는 중
+const md = (d) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
+
+function renderAi() {
+  const k = me().ai;
+  const bad = !!k?.bad;
+  const low = !bad && !!k?.low;
+  $('ai-state').textContent = !k ? '아직 연결 전이에요' : bad ? '키가 맞지 않아요' : low ? '크레딧이 떨어졌어요' : '연결됐어요';
+  $('ai-lead').textContent = !k
+    ? '선생님의 Claude API 키를 넣으면 이 계정의 모든 반 학생 기기와 선생님 기기에서 AI가 공격적인 말투를 바꿔 줘요. 키가 없으면 욕설만 가려요.'
+    : bad ? 'Anthropic이 이 키를 받지 않았어요. 지웠거나 막힌 키일 수 있어요. 새 키를 넣어 주세요. 그동안은 욕설만 가려요.'
+    : low ? '이 키 계정의 크레딧이 떨어져 AI가 멈췄어요. Claude Console의 Billing에서 충전하면 다시 돌아요. 그동안은 욕설만 가려요.'
+    : '이 키로 이 계정의 모든 반 학생 기기와 선생님 기기의 말투를 바꿔요. 키는 서버에 암호화해서 두고 다시 보여 주지 않아요.';
+  $('ai-how').hidden = !!k;
+  $('ai-key').hidden = !k;
+  $('ai-key').classList.toggle('bad', bad || low);
+  $('ai-hint').textContent = k?.hint || '';
+  $('ai-added').textContent = k ? ` · ${md(k.added)}에 넣었어요` : '';
+  $('ai-form').hidden = aiAsk || (!!k && !bad && !aiEdit);
+  $('ai-cancel').hidden = !aiEdit;
+  $('ai-btns').hidden = !k || aiEdit || aiAsk;
+  $('ai-change').hidden = bad; // 맞지 않는 키면 붙여 넣는 칸이 이미 열려 있다
+  $('ai-ask').hidden = !aiAsk;
+}
+wire($('ai-form'), {
+  need: ['key'],
+  fields: { KEY_FORMAT: 'key', KEY_KIND: 'key', KEY_WRONG: 'key', KEY_SLOW: 'key', KEY_CHECK: 'key' },
+  go: (v) => api('ai_key_save', { p_key: v.key }),
+  done: async () => {
+    $('ai-form').reset();
+    aiEdit = false;
+    await refresh();
+    flash($('ai-done'), '키를 확인하고 저장했어요');
+    $('ai-change').focus();
+  },
+});
+$('ai-change').onclick = () => {
+  aiEdit = true;
+  renderAi();
+  $('ai-form').elements.key.focus();
+};
+$('ai-cancel').onclick = () => {
+  aiEdit = false;
+  $('ai-form').reset();
+  clear($('ai-form'));
+  renderAi();
+  $('ai-change').focus();
+};
+$('ai-del').onclick = () => {
+  aiAsk = true;
+  $('ai-ask-bad').hidden = true;
+  renderAi();
+  $('ai-ask-no').focus();
+};
+$('ai-ask-no').onclick = () => {
+  aiAsk = false;
+  renderAi();
+  $('ai-del').focus();
+};
+$('ai-ask-yes').onclick = (e) => run(e.currentTarget, async () => {
+  const res = await api('ai_key_delete');
+  if (!res.ok) {
+    $('ai-ask-bad').textContent = res.message;
+    $('ai-ask-bad').hidden = false;
+    return;
+  }
+  aiAsk = aiEdit = false;
+  await refresh();
+  flash($('ai-saved'), '키를 지웠어요');
+  $('ai-form').elements.key.focus();
+});
 
 function paintAccount() {
   const f = $('account').elements;

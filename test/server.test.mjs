@@ -1,14 +1,14 @@
-// node test/server.test.mjs — 내 컴퓨터용 서버에 실제로 요청을 보내 서버 규칙(계정·반·학생·랭킹·권한·AI 판별·한도)을 확인한다.
+// node test/server.test.mjs — 내 컴퓨터용 서버에 실제로 요청을 보내 서버 규칙(계정·반·학생·랭킹·권한·AI 판별·선생님 Claude 키·한도)을 확인한다.
 // 먼저 서버를 띄운다(가짜 Claude 모드): ./scripts/local-stack.sh up
 // 다른 이름·포트로 띄운 서버를 볼 때는 같은 값을 준다: STACK=dev2 PORT=54331 node test/server.test.mjs
 // 테스트가 만든 계정은 끝에 지운다. 깨지면 그 자리에서 멈추고 무엇이 달랐는지 알려 준다.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const STACK = process.env.LOCAL_STACK || path.join(path.dirname(fileURLToPath(import.meta.url)), '../scripts/local-stack.sh');
-const { url: BASE, key: KEY, service_key: SERVICE, db: DB } = JSON.parse(execFileSync(STACK, ['env', 'all']));
+const { url: BASE, key: KEY, auth_key: AUTH_JWT, service_key: SERVICE, db: DB } = JSON.parse(execFileSync(STACK, ['env', 'all']));
 const run = Date.now().toString(36); // 이번 실행에만 쓰는 꼬리표(계정·글이 지난 실행과 겹치지 않게)
 const PW = `pw-${run}-가나다`;
 const CODE = /^[A-HJKMNP-Z2-9]{6}$/; // I·L·O·0·1이 빠진 31글자
@@ -75,7 +75,7 @@ try {
   assert.match(a.token, /^t_[\w-]{43}$/);
   assert.match(a.recovery, /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/);
   assert.deepEqual(a.me, { role: 'teacher', email: aEmail, name: '시험 선생님', school: '시험고등학교',
-    policy: { blocklist: [], level_lock: null, allow_pause: false, school_hours_only: false }, min_users: 5, classes: [] });
+    policy: { blocklist: [], level_lock: null, allow_pause: false, school_hours_only: false }, min_users: 5, ai: null, classes: [] });
   const base = { p_email: `x-${run}@test.mallang`, p_password: PW, p_name: '이름', p_school: '학교' };
   await fails('BAD_EMAIL', 'teacher_signup', { ...base, p_email: 'at-이-없음' });
   await fails('WEAK_PASSWORD', 'teacher_signup', { ...base, p_password: '1234567' });
@@ -95,8 +95,8 @@ try {
   assert.equal(await ok('teacher_logout', { p_token: login.token }), null);
   await fails('AUTH', 'teacher_me', { p_token: login.token });
   await fails('AUTH', 'teacher_me', { p_token: '' });
-  const renamed = await ok('teacher_update', { p_token: a.token, p_name: ' 문 서연 ', p_school: '서울인공지능고등학교' });
-  assert.deepEqual([renamed.name, renamed.school], ['문 서연', '서울인공지능고등학교']);
+  const renamed = await ok('teacher_update', { p_token: a.token, p_name: ' 김 말랑 ', p_school: '말랑고등학교' });
+  assert.deepEqual([renamed.name, renamed.school], ['김 말랑', '말랑고등학교']);
   await fails('NAME_REQUIRED', 'teacher_update', { p_token: a.token, p_name: '', p_school: '학교' });
   step('로그인·로그아웃·내 정보 고치기');
 
@@ -203,7 +203,7 @@ try {
   const j = await join(` ${c1.code.slice(0, 3).toLowerCase()}-${c1.code.slice(3).toLowerCase()} `, ' 서준 '); // 소문자·공백·줄표가 섞여도 된다
   assert.match(j.token, /^s_[\w-]{43}$/);
   const policy0 = { blocklist: [], level_lock: null, allow_pause: false, school_hours_only: false };
-  assert.deepEqual(j.me, { role: 'student', name: '서준', class: { id: c1.id, name: '1학년 3반' }, school: '서울인공지능고등학교', policy: policy0 });
+  assert.deepEqual(j.me, { role: 'student', name: '서준', class: { id: c1.id, name: '1학년 3반' }, school: '말랑고등학교', policy: policy0, ai: null });
   await fails('NAME_REQUIRED', 'student_join', { p_code: c1.code, p_name: '' });
   await fails('NAME_REQUIRED', 'student_join', { p_code: c1.code, p_name: '가'.repeat(21) });
   await fails('BAD_CODE', 'student_join', { p_code: '------', p_name: '서준' });
@@ -250,7 +250,18 @@ try {
   await fails('AUTH', 'student_sync', { p_token: j3.token }); // 내보낸 학생
   await fails('NOT_FOUND', 'member_remove', { p_token: T, p_member: j3id });
   assert.deepEqual((await ok('member_list', { p_token: T, p_class: c1.id })).map((m) => m.name), ['서준']);
-  step('코드 새로 만들기, 나가기, 내보내기');
+  // 코드가 새어 모르는 기기가 들어왔으면: 새 코드를 만들면서 들어와 있던 기기를 모두 내보낸다
+  const leak = await ok('class_create', { p_token: T, p_name: '코드가 샌 반' });
+  const [l1, l2] = [await join(leak.code, '샌 코드로 들어온 기기'), await join(leak.code, '원래 학생')];
+  const kicked = await ok('class_new_code', { p_token: T, p_class: leak.id, p_kick: true });
+  assert.notEqual(kicked.code, leak.code);
+  await fails('AUTH', 'student_sync', { p_token: l1.token });
+  await fails('AUTH', 'student_sync', { p_token: l2.token });
+  assert.equal((await ok('member_list', { p_token: T, p_class: leak.id })).length, 0);
+  await fails('BAD_CODE', 'student_join', { p_code: leak.code, p_name: '샌 코드로 또' });
+  await fails('NOT_FOUND', 'class_new_code', { p_token: (await signup('other-class')).token, p_class: leak.id, p_kick: true }); // 남의 반은 못 비운다
+  await ok('class_delete', { p_token: T, p_class: leak.id });
+  step('코드 새로 만들기(들어온 기기는 그대로, 고르면 모두 내보내기), 나가기, 내보내기');
 
   // 기기가 예전 토큰을 내고 다시 들어오면 그 자리를 이어 쓴다(줄이 늘지 않는다)
   const again1 = await join(newCode.code, '서준(새 이름)', undefined, j.token);
@@ -398,7 +409,7 @@ try {
   step('다른 선생님의 반·학생은 NOT_FOUND');
 
   // 표는 직접 못 읽고, 서버 전용 함수와 안쪽 도우미는 밖에서 못 부른다
-  for (const table of ['teachers', 'sessions', 'classes', 'members', 'class_daily', 'school_daily', 'ai_daily', 'settings', 'judge_cache', 'throttle']) {
+  for (const table of ['teachers', 'sessions', 'classes', 'members', 'class_daily', 'school_daily', 'ai_daily', 'settings', 'judge_cache', 'throttle', 'teacher_keys']) {
     const res = await fetch(`${BASE}/rest/v1/${table}?select=*`, { headers: { apikey: KEY } });
     assert.ok([401, 403, 404].includes(res.status), `${table} 표가 열려 있어요(${res.status})`);
     const write = await fetch(`${BASE}/rest/v1/${table}`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: '{}' });
@@ -409,7 +420,11 @@ try {
     ['judge_end', { p_ctx: ctx, p_results: {}, p_brief: {}, p_drop: [], p_refund: 0, p_seen: 5000, p_attack: 0 }]]) {
     assert.ok([401, 403, 404].includes((await call(fn, args)).status), `${fn}을 공개 키로 부를 수 있어요`);
   }
-  for (const fn of ['hash', 'teacher', 'member', 'new_token', 'fail', 'purge', 'count_seen']) assert.equal((await call(fn, { p: 'x', p_token: 'x', p_prefix: 'x', p_code: 'x' })).status, 404, `private.${fn}이 밖에 보여요`);
+  for (const schema of ['vault', 'private']) { // Vault(키 원문)와 안쪽 도우미는 밖에 열리지 않는다
+    const res = await fetch(`${BASE}/rest/v1/decrypted_secrets?select=*`, { headers: { apikey: SERVICE, 'Accept-Profile': schema } });
+    assert.ok(!res.ok, `${schema} 스키마가 밖에 보여요(${res.status})`);
+  }
+  for (const fn of ['hash', 'teacher', 'member', 'new_token', 'fail', 'purge', 'count_seen', 'key_json', 'drop_key_secret']) assert.equal((await call(fn, { p: 'x', p_token: 'x', p_prefix: 'x', p_code: 'x' })).status, 404, `private.${fn}이 밖에 보여요`);
   assert.equal((await call('teacher_me', { p_token: T }, { key: null })).status, 401); // 키 없이는 아무것도
   assert.equal((await call('judge_wait', { p_hashes: [] }, { key: SERVICE })).status, 200); // 서버 키로는 된다
   step('표 직접 접근·서버 전용 함수·안쪽 도우미는 공개 키로 못 쓴다');
@@ -673,8 +688,8 @@ try {
 
   await fake.reset();
   const usedBefore = used();
-  const badKey = await judge(j.token, [t('[badkey] 키가 틀린 상황')]);
-  assert.deepEqual([badKey.status, badKey.body], [503, { code: 'NO_KEY', detail: 'bad_key' }]);
+  const badKey = await judge(j.token, [t('[badkey] 키가 틀린 상황')]); // 서버 키가 틀렸다: 선생님이 고칠 일이 아니라 AI 실패로 알린다
+  assert.deepEqual([badKey.status, badKey.body], [502, { code: 'AI', detail: '401 authentication_error' }]);
   const busy = await judge(j.token, [t('[overloaded] Claude가 바쁜 상황')]);
   assert.deepEqual([busy.status, busy.body], [502, { code: 'AI', detail: '529 overloaded_error' }]);
   assert.equal((await fake.calls()).length, 3); // 키 오류는 한 번, 바쁠 때는 한 번 더 해 본다
@@ -684,7 +699,7 @@ try {
   // 묻는 글 일부만 실패하면 얻은 판정은 준다
   const half = await judge(j.token, [`(${run} 반쪽 1) ` + '다'.repeat(3000).slice(0, 980), `(${run} 반쪽 2) ` + '라'.repeat(980), `(${run} 반쪽 3) ` + '마'.repeat(980), `(${run} 반쪽 4) ` + '바'.repeat(980), `[overloaded] (${run} 반쪽 5) ` + '사'.repeat(950)]);
   assert.deepEqual([half.status, half.body.results.map(Boolean)], [200, [true, true, true, true, false]]);
-  step('판별: Claude 실패 → NO_KEY·AI(이유는 종류만), 실패도 쓴 양에 셈, 일부만 실패하면 얻은 판정은 줌');
+  step('판별: Claude 실패 → AI(이유는 종류만), 실패도 쓴 양에 셈, 일부만 실패하면 얻은 판정은 줌');
 
   // 대문만 다시 띄워 Claude 설정을 바꿔 본다. 다시 띄우면 node가 잡고 있던 연결이 끊겨 있으므로 새 연결이 될 때까지 가볍게 두드린다
   const restart = async (mode, env = {}) => {
@@ -711,16 +726,235 @@ try {
     assert.deepEqual([nokey.status, nokey.body], [503, { code: 'NO_KEY' }]);
     assert.deepEqual([used(), await cached(t('키가 없는 서버에 온 새 글'))], [u, 'none']); // 보내지 않았으니 잡아 둔 양을 돌려주고 표시도 푼다
     assert.deepEqual((await judge(j.token, [t('꺼져 진짜')])).body.results, [gone]); // 저장된 판정은 키 없이도 준다
+    const some = await judge(j.token, [t('꺼져 진짜'), t('키가 없는 서버에 온 또 다른 새 글')]);
+    assert.deepEqual([some.status, some.body], [200, { results: [gone, null], no_key: true }]); // 섞여 있으면 저장된 판정은 주고 키가 없다고 붙인다
   } finally {
     await restart('fake');
   }
   assert.equal((await judge(j.token, [t('키가 돌아온 뒤의 글')])).status, 200);
-  step('판별: 느린 답은 나눠 묻기(통째로 다시 보내지 않음), 서버에 키가 없으면 NO_KEY(잡아 둔 양은 돌려줌)');
+  step('판별: 느린 답은 나눠 묻기(통째로 다시 보내지 않음), 서버에 키가 없으면 NO_KEY(잡아 둔 양은 돌려줌, 저장된 판정은 줌)');
+
+  // ── 선생님 Claude 키(Vault) ─────────────────────────────
+  // 선생님이 관리 화면에 붙인 키로 그 선생님 반 학생 기기와 선생님 기기의 AI 순화가 돈다. 서버 키(ANTHROPIC_API_KEY)는 없을 때만 쓰는 예비.
+  // 키 넣기는 부를 때마다 다른 곳에서 온 척한다(요청이 온 곳마다 세는 한도는 따로 확인한다)
+  const saveKey = async (token, key, from = ip()) => {
+    const res = await fetch(`${BASE}/functions/v1/judge`, {
+      method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json', 'X-Forwarded-For': from }, body: JSON.stringify({ action: 'key', token, key }),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const sentKey = (c) => c.headers['x-api-key'] || String(c.headers.authorization || '').replace(/^Bearer /, '');
+  const kt = await signup('key');
+  const kId = sql(`select id from public.teachers where email = 'key-${run}@test.mallang'`);
+  const kc = await ok('class_create', { p_token: kt.token, p_name: '키 반' });
+  const ks = await join(kc.code, '키 반 학생', { from: ip() });
+  const SK = `sk-ant-api03-${run}-mallang-test-${'k'.repeat(24)}AB12`; // 가짜 키(가짜 Claude만 받는다)
+  const SK2 = `sk-ant-api03-${run}-second-key-${'q'.repeat(24)}CD34`;
+  const WRONG = `sk-ant-bad-${run}-${'w'.repeat(24)}`; // 가짜 Claude가 401로 답하는 키
+  const keyState = (hint, bad = false, low = false) => ({ hint, added: kst(), bad, low });
+  const mid = (k) => k.slice(7, -4); // 키에서 앞(sk-ant-)과 뒤 4글자를 뺀 가운데. 화면에 보여 주는 hint에는 없다
+  const containers = ['api', 'rest', 'db'].map((s) => DB.replace(/-db$/, `-${s}`));
+  const noLeak = (where) => {
+    for (const c of containers) {
+      const r = spawnSync('docker', ['logs', c], { maxBuffer: 1 << 28 });
+      const out = String(r.stdout) + String(r.stderr);
+      assert.ok(r.status === 0 && ![SK, SK2, WRONG].some((k) => out.includes(k)), `${where}: 키 원문이 ${c} 로그에 남았어요`);
+    }
+  };
+
+  await fake.reset();
+  for (const bad of ['', 'nope', 'sk-ant-짧은키', `sk-ant-띄어 쓴 키-${'x'.repeat(20)}`, `sk-proj-${'x'.repeat(40)}`, 'sk-ant-' + 'x'.repeat(251), 42, null]) {
+    const r = await saveKey(kt.token, bad);
+    assert.deepEqual([r.status, r.body], [400, { code: 'KEY_FORMAT' }], String(bad).slice(0, 30));
+  }
+  for (const kind of [`sk-ant-admin01-${'a'.repeat(40)}`, `sk-ant-oat01-${'o'.repeat(40)}`]) {
+    assert.deepEqual((await saveKey(kt.token, kind)).body, { code: 'KEY_KIND' }); // 관리자 키·로그인 토큰은 받지 않는다
+  }
+  assert.equal((await fake.calls()).length, 0); // 모양이 틀리면 Anthropic에 묻지도 않는다
+  assert.deepEqual([(await saveKey(ks.token, SK)).status, (await saveKey('t_nope', SK)).body], [401, { code: 'AUTH' }]); // 학생·모르는 토큰은 못 넣는다
+  const wrong = await saveKey(kt.token, WRONG);
+  assert.deepEqual([wrong.status, wrong.body], [400, { code: 'KEY_WRONG' }]);
+  const asked = await fake.calls();
+  assert.deepEqual(asked.map((c) => [c.path, sentKey(c)]), [['/v1/models', WRONG]]); // 요금이 나가지 않는 모델 목록으로만 확인한다
+  assert.equal(sql(`select count(*) from public.teacher_keys where teacher_id = '${kId}'`), '0'); // 틀린 키는 저장하지 않는다
+  step('키 넣기: 모양이 틀리면 KEY_FORMAT(묻지 않음), 학생·모르는 토큰 AUTH, Anthropic이 안 받는 키는 KEY_WRONG(저장 안 함)');
+
+  await fake.reset();
+  const saved = await saveKey(kt.token, `  ${SK}\n`);
+  assert.deepEqual([saved.status, saved.body], [200, { ai: keyState('sk-ant-…AB12') }]);
+  assert.equal(sentKey((await fake.calls())[0]), SK); // 앞뒤 공백은 걷고 확인한다
+  const kMe = await ok('teacher_me', { p_token: kt.token });
+  assert.deepEqual(kMe.ai, keyState('sk-ant-…AB12'));
+  const kSync = await ok('student_sync', { p_token: ks.token });
+  assert.deepEqual(kSync.me.ai, { bad: false, low: false }); // 학생 기기는 키가 있는지(와 쓸 수 있는지)만 안다
+  const kLogin = await ok('teacher_login', { p_email: `key-${run}@test.mallang`, p_password: PW }, { from: ip() });
+  for (const body of [saved.body, kMe, kSync, kLogin]) assert.ok(!JSON.stringify(body).includes(mid(SK)), '응답에 키 원문이 있어요');
+  // 원문은 DB에 들어오지 않는다: 우리 표 어디에도 없고, Vault를 풀어도 judge가 잠근 값(v1.…)뿐이다
+  const leaks = (secret) => sql(`select coalesce(string_agg(table_schema || '.' || table_name, ','), '') from information_schema.tables
+    where table_schema in ('public', 'private') and table_type = 'BASE TABLE'
+      and query_to_xml(format('select * from %I.%I', table_schema, table_name), true, false, '')::text like '%${mid(secret)}%'`);
+  assert.equal(leaks(SK), '');
+  assert.equal(sql(`select count(*) from vault.secrets where secret like '%${mid(SK)}%' or name like '%${mid(SK)}%' or description like '%${mid(SK)}%'`), '0');
+  const opened = sql(`select s.name || ' ' || s.decrypted_secret from vault.decrypted_secrets s join public.teacher_keys k on k.secret_id = s.id where k.teacher_id = '${kId}'`);
+  assert.match(opened, new RegExp(`^mallang_teacher_${kId} v1\\.[A-Za-z0-9+/]+=*$`));
+  assert.ok(!opened.includes(mid(SK)));
+  // DB가 디스크에 쓰는 기록(WAL)에도 원문이 없다(같은 때 넣은 선생님 이메일은 WAL에서 찾아지는 것으로 검사가 제대로 도는지 본다)
+  const inWal = (s) => String(spawnSync('docker', ['exec', DB, 'sh', '-c', `grep -rlF '${s}' "$PGDATA/pg_wal"`]).stdout).trim();
+  assert.ok(inWal(`key-${run}@test.mallang`), 'WAL을 읽지 못했어요');
+  assert.equal(inWal(mid(SK)), '', 'WAL에 키 원문이 있어요');
+  step('키 넣기: 확인한 키만 잠가서 Vault에 저장, 화면에는 앞뒤 몇 글자와 넣은 날만, 원문은 표·Vault·WAL·응답 어디에도 없음');
+
+  // 키를 꺼내는 함수는 서버 키(service_role, Edge Function만 가짐)로만 부를 수 있다
+  // 로그인한 사용자 역할(authenticated JWT)까지 본다. 우리 토큰(t_·s_)을 Bearer로 실으면 JWT가 아니라서 권한을 보기도 전에 401이다.
+  const who = [['공개 키', { apikey: KEY }], ['로그인 사용자 JWT', { apikey: KEY, authorization: `Bearer ${AUTH_JWT}` }],
+    ['선생님 토큰', { apikey: KEY, authorization: `Bearer ${kt.token}` }], ['학생 토큰', { apikey: KEY, authorization: `Bearer ${ks.token}` }]];
+  const fakeSealed = 'v1.' + Buffer.alloc(80, 7).toString('base64');
+  for (const [fn, args] of [['judge_key', { p_teacher: kId }], ['judge_key_mark', { p_teacher: kId, p_secret: kId, p_state: 'ok' }],
+    ['ai_key_try', { p_token: kt.token, p_from: '10.0.0.1' }], ['ai_key_save', { p_token: kt.token, p_key: fakeSealed, p_hint: 'sk-ant-…QQQQ' }]]) {
+    for (const [name, headers] of who) {
+      for (const method of ['POST', 'GET']) {
+        const res = await fetch(`${BASE}/rest/v1/rpc/${fn}${method === 'GET' ? '?' + new URLSearchParams(args) : ''}`,
+          { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(args) });
+        const text = await res.text();
+        // 404(이름·인자가 안 맞음)는 권한을 확인하지 못한 것이라 받지 않는다
+        assert.ok([401, 403].includes(res.status) && !text.includes(mid(SK)) && !text.includes('v1.'), `${fn}을 ${name}(${method})으로 부를 수 있어요(${res.status} ${text.slice(0, 80)})`);
+      }
+    }
+  }
+  const sealed = (await call('judge_key', { p_teacher: kId }, { key: SERVICE })).body.key;
+  assert.ok(sealed.startsWith('v1.') && !sealed.includes(mid(SK))); // 서버 키로 꺼내도 잠긴 값이다(여는 비밀값은 judge에만 있다)
+  assert.equal(sql(`select s.decrypted_secret = '${sealed}' and k.hint = 'sk-ant-…AB12' from public.teacher_keys k join vault.decrypted_secrets s on s.id = k.secret_id where k.teacher_id = '${kId}'`), 't'); // 막힌 ai_key_save로 바뀌지 않았다
+  await fails('KEY_FORMAT', 'ai_key_save', { p_token: kt.token, p_key: SK, p_hint: 'sk-ant-…AB12' }, { key: SERVICE }); // 잠그지 않은 원문은 서버 키로도 못 넣는다
+  step('키를 꺼내는 함수(judge_key)·확인·저장 함수는 공개 키·로그인 JWT·선생님·학생 토큰으로 못 부르고 서버 키로만 된다(꺼내도 잠긴 값)');
+
+  // 판별: 그 반 선생님의 키로 묻는다. 키가 없는 학교는 서버 키(있으면)로
+  await fake.reset();
+  assert.equal((await judge(ks.token, [t('키 반 학생이 본 글')])).status, 200);
+  assert.equal((await judge(kt.token, [t('키 반 선생님이 본 글')])).status, 200);
+  assert.equal((await judge(j.token, [t('키 없는 학교 학생이 본 글')])).status, 200);
+  assert.deepEqual((await fake.calls()).map(sentKey), [SK, SK, 'fake']);
+  step('판별: 학생·선생님 기기 모두 그 선생님의 키로, 키가 없는 학교는 서버 키로');
+
+  // 키 바꾸기: 예전 원문은 Vault에서도 지운다
+  const secret1 = sql(`select secret_id from public.teacher_keys where teacher_id = '${kId}'`);
+  const changed = await saveKey(kt.token, SK2);
+  assert.deepEqual([changed.status, changed.body], [200, { ai: keyState('sk-ant-…CD34') }]);
+  assert.equal(sql(`select count(*) from vault.secrets where id = '${secret1}'`), '0');
+  assert.equal(sql(`select count(*) from vault.secrets where name = 'mallang_teacher_${kId}'`), '1');
+  // Anthropic이 키를 받지 않으면(지웠거나 막힌 키) 그 키를 "맞지 않음"으로 적는다. 관리 화면은 새 키를 달라고 하고, 기기 팝업도 까닭을 안다.
+  await fake.reset();
+  const revoked = await judge(ks.token, [t('[badkey] 선생님 키가 지워진 뒤의 글')]);
+  assert.deepEqual([revoked.status, revoked.body], [503, { code: 'NO_KEY', detail: 'bad_key' }]);
+  assert.deepEqual((await fake.calls()).map(sentKey), [SK2]);
+  assert.deepEqual((await ok('teacher_me', { p_token: kt.token })).ai, keyState('sk-ant-…CD34', true));
+  assert.deepEqual((await ok('student_sync', { p_token: ks.token })).me.ai, { bad: true, low: false });
+  await fake.reset();
+  assert.equal((await judge(ks.token, [t('맞지 않는 키 다음의 글')])).status, 200); // 맞지 않는 키는 다시 쓰지 않고, 서버 키가 있으면 그걸로
+  assert.deepEqual((await fake.calls()).map(sentKey), ['fake']);
+  noLeak('키를 넣고 바꾸고 쓴 뒤');
+  step('키 바꾸기(예전 원문도 지움), Anthropic 401 → 그 키는 맞지 않음(관리 화면·팝업이 앎), 다음부터 그 키는 쓰지 않음');
+
+  // 진짜 서버처럼 서버 키가 없을 때: 선생님 키가 있는 반만 AI가 돈다
+  await restart('nokey');
+  try {
+    await fake.reset();
+    const stale = await judge(ks.token, [t('서버 키도 없고 선생님 키도 맞지 않을 때')]);
+    assert.deepEqual([stale.status, stale.body], [503, { code: 'NO_KEY', detail: 'bad_key' }]);
+    const staleMix = await judge(ks.token, [t('꺼져 진짜'), t('서버 키도 없고 선생님 키도 맞지 않을 때 2')]);
+    assert.deepEqual([staleMix.status, staleMix.body], [200, { results: [gone, null], no_key: true, detail: 'bad_key' }]); // 저장된 판정은 준다
+    assert.equal((await fake.calls()).length, 0); // 맞지 않는 키로 또 묻지 않는다
+    const secret2 = sql(`select secret_id from public.teacher_keys where teacher_id = '${kId}'`);
+    assert.deepEqual((await saveKey(kt.token, SK)).body, { ai: keyState('sk-ant-…AB12') }); // 새 키를 넣으면 "맞지 않음"도 풀린다
+    assert.deepEqual((await ok('student_sync', { p_token: ks.token })).me.ai, { bad: false, low: false });
+    await fake.reset();
+    assert.equal((await judge(ks.token, [t('키를 다시 넣은 뒤 학생 글')])).status, 200);
+    assert.equal((await judge(kt.token, [t('키를 다시 넣은 뒤 선생님 글')])).status, 200);
+    assert.deepEqual((await fake.calls()).map(sentKey), [SK, SK]);
+    const noKeyAnywhere = await judge(j.token, [t('키가 아무 데도 없는 학교의 글')]);
+    assert.deepEqual([noKeyAnywhere.status, noKeyAnywhere.body], [503, { code: 'NO_KEY' }]); // 키가 없는 학교는 사전만으로
+    // 예전 키에 늦게 온 "맞지 않음"은 새 키를 건드리지 않는다
+    await ok('judge_key_mark', { p_teacher: kId, p_secret: secret2, p_state: 'bad' }, { key: SERVICE });
+    assert.equal((await ok('teacher_me', { p_token: kt.token })).ai.bad, false);
+    // 크레딧이 떨어진 키: 키는 맞으니 저장되고, 글을 물으면 Anthropic이 400으로 답한다
+    const LOW = `sk-ant-low-${run}-${'l'.repeat(24)}LOW1`;
+    const kl = await signup('low');
+    const kls = await join((await ok('class_create', { p_token: kl.token, p_name: '크레딧 반' })).code, '크레딧 반 학생', { from: ip() });
+    assert.deepEqual((await saveKey(kl.token, LOW)).body, { ai: keyState('sk-ant-…LOW1') });
+    await fake.reset();
+    const broke = await judge(kls.token, [t('크레딧이 떨어진 반의 글')]);
+    assert.deepEqual([broke.status, broke.body], [503, { code: 'NO_KEY', detail: 'no_credit' }]);
+    const brokeMix = await judge(kls.token, [t('꺼져 진짜'), t('크레딧이 떨어진 반의 글 2')]);
+    assert.deepEqual([brokeMix.status, brokeMix.body], [200, { results: [gone, null], no_key: true, detail: 'no_credit' }]);
+    assert.deepEqual((await fake.calls()).map(sentKey), [LOW, LOW]); // 맞지 않는 키와 달리 계속 물어본다(충전하면 바로 돈다)
+    assert.deepEqual((await ok('teacher_me', { p_token: kl.token })).ai, keyState('sk-ant-…LOW1', false, true));
+    assert.deepEqual((await ok('student_sync', { p_token: kls.token })).me.ai, { bad: false, low: true });
+    // 충전한 뒤 다시 되면 "크레딧 없음"을 푼다(맞는 키에 low를 적어 두고 확인한다)
+    sql(`update public.teacher_keys set low_at = now() where teacher_id = '${kId}'`);
+    assert.equal((await judge(ks.token, [t('충전한 뒤의 글')])).status, 200);
+    assert.equal((await ok('teacher_me', { p_token: kt.token })).ai.low, false);
+    await ok('teacher_delete', { p_token: kl.token, p_password: PW });
+    noLeak('서버 키 없이 키를 다시 넣은 뒤');
+  } finally {
+    await restart('fake');
+  }
+  step('서버 키가 없으면: 선생님 키가 있는 반만 AI, 없는 학교는 NO_KEY, 새 키를 넣으면 맞지 않음이 풀림, 크레딧이 떨어지면 no_credit(충전하면 풀림)');
+
+  // 키 확인 횟수: 선생님마다 한 시간 10번(맞든 틀리든), 요청이 온 곳마다 30번, 서비스 전체 300번. 한 시간이 지난 건 세지 않는다.
+  sql(`delete from public.throttle where key = 'aikey:${kId}';
+       insert into public.throttle (key, bucket, n) values ('aikey:${kId}', private.bucket() - interval '2 hours', 50), ('aikey:${kId}', private.bucket() - interval '30 minutes', 9)`);
+  assert.equal((await saveKey(kt.token, WRONG)).body.code, 'KEY_WRONG');
+  const tooMany = await saveKey(kt.token, SK2);
+  assert.deepEqual([tooMany.status, tooMany.body], [429, { code: 'KEY_SLOW' }]);
+  assert.equal((await ok('teacher_me', { p_token: kt.token })).ai.hint, 'sk-ant-…AB12'); // 막혔을 때는 있던 키 그대로
+  assert.equal((await saveKey(kt.token, 'nope')).body.code, 'KEY_FORMAT'); // 모양 확인은 묻지 않으니 막히지 않는다
+  const kt2 = await signup('key2');
+  assert.equal((await saveKey(kt2.token, SK2)).status, 200); // 다른 선생님은 그대로
+  const busyNet = ip();
+  fill('aikey-ip', busyNet, 30);
+  assert.deepEqual((await saveKey(kt2.token, SK2, busyNet)).body, { code: 'KEY_SLOW' }); // 한 곳에서 여러 계정으로 돌려 봐도 막힌다
+  assert.equal((await saveKey(kt2.token, SK2)).status, 200);
+  sql(`insert into public.throttle as t (key, bucket, n) values ('aikey-all', private.bucket(), 300) on conflict (key, bucket) do update set n = t.n + 300`);
+  try {
+    assert.deepEqual((await saveKey(kt2.token, SK2)).body, { code: 'KEY_SLOW' }); // 서비스 전체 한도
+  } finally {
+    sql(`update public.throttle set n = n - 300 where key = 'aikey-all' and bucket = private.bucket()`);
+  }
+  // 동시에 몰려도 한도(10번)를 넘지 않는다
+  const kt3 = await signup('key3');
+  const rushKey = await Promise.all(Array.from({ length: 30 }, () => call('ai_key_try', { p_token: kt3.token, p_from: ip() }, { key: SERVICE })));
+  assert.deepEqual([rushKey.filter((r) => r.status === 200).length, rushKey.filter((r) => r.body?.message === 'KEY_SLOW').length], [10, 20]);
+  step('키 확인은 선생님마다 한 시간 10번 · 요청이 온 곳마다 30번 · 서비스 전체 300번(KEY_SLOW), 동시에 몰려도 그대로');
+
+  // 잠근 값은 그 선생님에게 묶여 있다: DB 안에서 다른 선생님 자리로 옮기면 열리지 않고 "맞지 않음"이 된다
+  sql(`select vault.update_secret((select secret_id from public.teacher_keys k join public.teachers t on t.id = k.teacher_id where t.email = 'key2-${run}@test.mallang'),
+       (select s.decrypted_secret from vault.decrypted_secrets s join public.teacher_keys k on k.secret_id = s.id where k.teacher_id = '${kId}'))`);
+  await fake.reset();
+  assert.equal((await judge(kt2.token, [t('옮겨 붙인 키로 묻는 글')])).status, 200); // 서버 키로 돈다
+  assert.deepEqual((await fake.calls()).map(sentKey), ['fake']);
+  assert.equal((await ok('teacher_me', { p_token: kt2.token })).ai.bad, true);
+  step('잠근 키는 그 선생님에게만 열림(다른 줄로 옮기면 맞지 않음)');
+
+  // 키 지우기 · 계정 지우기: Vault 값도 같이 지운다
+  const secret3 = sql(`select secret_id from public.teacher_keys where teacher_id = '${kId}'`);
+  await fails('AUTH', 'ai_key_delete', { p_token: ks.token }); // 학생은 못 지운다
+  assert.equal(await ok('ai_key_delete', { p_token: kt.token }), null);
+  assert.equal((await ok('teacher_me', { p_token: kt.token })).ai, null);
+  assert.equal((await ok('student_sync', { p_token: ks.token })).me.ai, null);
+  assert.equal(sql(`select count(*) from vault.secrets where id = '${secret3}'`), '0');
+  await fake.reset();
+  assert.equal((await judge(ks.token, [t('키를 지운 뒤의 글')])).status, 200); // 지운 뒤에는 서버 키(있으면)로
+  assert.deepEqual((await fake.calls()).map(sentKey), ['fake']);
+  const secret4 = sql(`select k.secret_id from public.teacher_keys k join public.teachers t on t.id = k.teacher_id where t.email = 'key2-${run}@test.mallang'`);
+  await ok('teacher_delete', { p_token: kt2.token, p_password: PW });
+  assert.equal(sql(`select count(*) from vault.secrets where id = '${secret4}'`), '0');
+  noLeak('키를 지운 뒤');
+  step('키 지우기·계정 지우기: Vault 값도 지움, 지운 뒤에는 서버 키로');
 
   console.log('\nserver ok');
 } finally {
   // 테스트가 만든 것 치우기(반·학생·기록은 계정과 함께 지워진다)
-  sql(`delete from public.teachers where email like '%-${run}@test.mallang';
+  sql(`delete from public.throttle where key in (select 'aikey:' || id from public.teachers where email like '%-${run}@test.mallang');
+       delete from public.teachers where email like '%-${run}@test.mallang';
        delete from public.throttle where key like '%:10.${net}.%' or key like '%:2001:db8:${net.toString(16)}:%' or key like 'pwall:%';
        update public.settings set ai_daily_cap = 1000000`);
 }

@@ -368,6 +368,21 @@ form.line .err {
   gap: 8px;
   margin-top: 14px;
 }
+.cls-panel .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cls-panel .check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--bad);
+}
 .people {
   display: grid;
   margin: -8px 0;
@@ -726,6 +741,40 @@ h1 + .set,
   display: block;
   max-width: 320px;
   margin-top: 12px;
+}
+
+/* AI 연결: 키를 얻는 차례, 넣어 둔 키(앞뒤 몇 글자), 붙여 넣는 칸 */
+.how {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.how li + li {
+  margin-top: 4px;
+}
+.set .key {
+  margin-top: 12px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.key .mono {
+  letter-spacing: 0.02em;
+}
+.key.bad .mono {
+  color: var(--bad);
+  text-decoration: line-through;
+}
+#ai-form .field {
+  margin-top: 14px;
+}
+/* 교실 화면에 띄워 둔 채로 붙여 넣어도 키가 보이지 않게(비밀번호 칸으로 두면 브라우저가 비밀번호로 저장하려 한다) */
+.secret {
+  font-family: var(--mono);
+  -webkit-text-security: disc;
+}
+.secret::placeholder {
+  font-family: 'Pretendard Variable', sans-serif; /* 안내 글자는 보통 글꼴로(가리개 점과 고정폭 글꼴은 키에만) */
 }
 
 /* ── 교실 화면에 띄우는 것(반 코드, 랭킹) ─────────────────── */

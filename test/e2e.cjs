@@ -2,8 +2,7 @@
 //   PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 node test/e2e.cjs [출력 폴더]
 // mock: 유튜브·인스타그램·일반 사이트를 흉내 낸 페이지  real: 진짜 유튜브·인스타그램(SKIP_REAL=1이면 건너뛴다)
 // 팝업과 관리 화면은 여기서 보지 않는다(화면 쪽 테스트가 따로 있다). 로그인 같은 부탁은 말랑 화면(차단 안내)에서 메시지로 보낸다.
-// playwright-core는 이편한자막 e2e와 같은 npx 캐시 것을 쓴다.
-const { chromium } = require('/Users/bagseojun/.npm/_npx/9833c18b2d85bc59/node_modules/playwright-core');
+const { chromium, CHROME } = require('./chrome.cjs');
 const path = require('path');
 const EXT = path.resolve(__dirname, '..');
 const OUT = path.resolve(process.argv[2] || path.join(require('os').tmpdir(), 'mallang-e2e'));
@@ -18,7 +17,7 @@ const policy = { blocklist: ['*blocked-test*'], level_lock: null, allow_pause: f
 const RANK = { month: '2026-11', score: 98.7, prev_score: 98.3, place: 2, of: 6, seen: 1240, min_seen: 100 };
 let joinedName = '서준'; // 가짜 서버가 기억하는 학생 이름
 const studentMe = () => ({ role: 'student', name: joinedName, class: { id: 'c1', name: '1학년 3반' }, school: '말랑고등학교', policy });
-const teacherMe = () => ({ role: 'teacher', email: 't@school.kr', name: '문서연', school: '말랑고등학교', policy, classes: [] });
+const teacherMe = () => ({ role: 'teacher', email: 't@school.kr', name: '김말랑', school: '말랑고등학교', policy, classes: [] });
 
 // 순화문은 제품 규칙을 그대로 따른다: 공격만 빼고, 칭찬·사과·새 사실을 보태지 않는다(이 화면들이 소개 자료에 쓰인다)
 const MOCK = [
@@ -92,7 +91,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
 
 (async () => {
   const ctx = await chromium.launchPersistentContext(require('os').tmpdir() + '/mallang-e2e-' + Date.now(), {
-    executablePath: '/Users/bagseojun/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    executablePath: CHROME,
     headless: true, viewport: { width: 1000, height: 1000 }, deviceScaleFactor: 2, locale: 'ko-KR',
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
@@ -102,6 +101,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   let calls = 0; // judge를 부른 횟수
   let judgeFail = null; // [HTTP 상태, 코드]를 넣으면 judge가 그렇게 실패한다
   let judgeQuota = false; // 켜면 "한도가 찼지만 아는 글은 답한다": 뇌가 없나만 답하고 나머지는 null, quota: true
+  let judgeNoKey = ''; // 까닭(bad_key·no_credit)을 넣으면 "선생님 키로는 못 물었지만 저장된 판정은 준다": 뇌가 없나만 답하고 no_key
   const drafts = []; // draft: true로 온 글(작성 도우미)
   const sentKeys = new Set(); // 판별 요청 본문에 든 칸 이름
   const sentTexts = [];
@@ -118,6 +118,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
     (draft ? drafts : sentTexts).push(...texts);
     await sleep(1500); // 실제처럼 늦게 — 기다리는 동안의 모습을 확인하려고
     if (judgeQuota) return route.fulfill({ json: { results: texts.map((t) => (t.includes('뇌가 없나') ? fakeJudge(t) : null)), quota: true } });
+    if (judgeNoKey) return route.fulfill({ json: { results: texts.map((t) => (t.includes('뇌가 없나') ? fakeJudge(t) : null)), no_key: true, detail: judgeNoKey } });
     await route.fulfill({ json: { results: texts.map((t, i) => fakeJudge(t, real && i < 3)) } });
   });
   await ctx.route(`${API}/rest/v1/rpc/*`, async (route) => {
@@ -219,7 +220,18 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   step('다시 들어올 때: 갖고 있던 토큰을 같이 보냄', rpcs.findLast(([fn]) => fn === 'student_join')[1].p_old_token === 's_test' && !rpcs.some(([fn]) => fn === 'student_leave'));
   await sleep(500);
   const st = await getStorage(['auth', 'policy', 'rank', 'authToken']);
-  step('storage: auth·policy·rank', st.auth?.role === 'student' && st.policy?.blocklist[0] === '*blocked-test*' && st.rank?.place === 2 && st.rank?.prev_score === 98.3 && st.authToken === 's_test');
+  step('storage: auth·policy·rank', st.auth?.role === 'student' && st.policy?.blocklist[0] === '*blocked-test*' && st.rank?.place === 2 && st.rank?.prev_score === 98.3);
+  step('토큰은 content script도 읽는 storage에 두지 않고 일꾼만 여는 IndexedDB에', !('authToken' in st) && (await sw.evaluate(() => token())) === 's_test');
+  const movedTok = await sw.evaluate(async () => {
+    const was = await token();
+    moved = null; // 예전 판에서 막 올라온 것처럼
+    await chrome.storage.local.set({ authToken: 's_from_old_version' });
+    const got = await token();
+    const left = (await chrome.storage.local.get('authToken')).authToken ?? null;
+    await setToken(was);
+    return [got, left];
+  });
+  step('예전 판이 storage에 둔 토큰은 한 번 옮기고 지움 ' + JSON.stringify(movedTok), JSON.stringify(movedTok) === '["s_from_old_version",null]');
   const denied = await bg({ type: 'mallang:api', fn: 'class_create', args: { p_name: '몰래 만든 반' } });
   step('학생은 선생님 함수를 못 부름', denied.ok === false && !rpcs.some(([fn]) => fn === 'class_create'));
   // 들어오기 전에 열려 있던 화면도 사전만으로 처리했던 글을 AI로 다시 본다
@@ -581,6 +593,30 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   judgeFail = null;
   await p.waitForSelector('.ml-text', { timeout: 45000 }).catch(() => {}); // 쉬는 시간이 끝나면 새로고침 없이 다시 묻는다
   step(`연결이 돌아오면 스스로 다시 물어 바꿈 (${c12}→${calls})`, calls > c12 && (await p.$$('.ml-text')).length >= 1);
+  // 선생님이 Claude 키를 넣지 않았을 때(NO_KEY): 사전만으로 가리고, 키가 들어오면 말투도 바뀐다고 알린다
+  const NOKEY = '선생님이 AI 키를 넣으면 말투도 바꿔 줘요 · 지금은 욕설만 가려요';
+  await sw.evaluate(() => chrome.storage.local.remove('aiStatus'));
+  await forget();
+  judgeFail = [503, 'NO_KEY'];
+  await p.goto('https://blog.mallang-test.dev/post/2');
+  await p.waitForFunction(() => document.querySelector('.ml-toast')?.textContent.includes('AI 키'), null, { timeout: 6000 }).catch(() => {});
+  step('AI 키 없음 → 알약 ' + JSON.stringify(await toastText()), (await toastText()) === NOKEY);
+  step('AI 키 없음 → 욕설은 가리고 흐림은 걷음', (await p.$$('.ml-hidden')).length === 2 && (await p.$$('.ml-hold')).length === 0);
+  step('AI 키 없음 → 팝업에 적을 말', (await getStorage('aiStatus')).aiStatus?.message === NOKEY);
+  judgeFail = null;
+  // 선생님 키의 크레딧이 떨어졌을 때(200, no_key): 저장된 판정은 쓰고, 나머지는 사전으로 보고, 까닭을 알린다
+  await sw.evaluate(() => chrome.storage.local.remove('aiStatus'));
+  await forget();
+  judgeNoKey = 'no_credit';
+  await p.goto('https://www.youtube.com/mallang-test?nocredit');
+  await sleep(2500);
+  const softN = await modes();
+  step('크레딧 없음이어도 온 판정은 쓰고, 나머지는 사전으로 ' + JSON.stringify(softN.map((m) => m.slice(0, 6))),
+    softN[1].startsWith('영상 구성이') && softN[2] === 'HIDDEN' && softN[3] === 'HIDDEN' && softN[0] === 'ORIG');
+  const LOW = '선생님 AI 키의 크레딧이 떨어졌어요 · 지금은 욕설만 가려요';
+  step('크레딧 없음 → 머리 줄 ' + JSON.stringify(await p.textContent('.ml-status').catch(() => '')), (await p.textContent('.ml-status').catch(() => '')).includes(LOW));
+  step('크레딧 없음 → 팝업에 적을 말', (await getStorage('aiStatus')).aiStatus?.message === LOW);
+  judgeNoKey = '';
   // 오늘 쓸 양이 찼을 때(200, quota: true): 온 판정은 쓰고, 빈 글(null)은 사전으로 보고, 머리 줄에 알리고, 오늘은 더 묻지 않는다
   await sw.evaluate(() => chrome.storage.local.remove('aiStatus'));
   judgeFail = null;
@@ -617,7 +653,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await p.goto('https://www.youtube.com/mallang-test?auth');
   await sleep(2500);
   const out = await getStorage(['auth', 'authToken', 'policy', 'rank']);
-  step('모르는 토큰 → 로그아웃 ' + JSON.stringify(Object.keys(out)), Object.keys(out).length === 0);
+  step('모르는 토큰 → 로그아웃 ' + JSON.stringify(Object.keys(out)), Object.keys(out).length === 0 && (await sw.evaluate(() => token())) === null);
   step('모르는 토큰 → 사전만으로 이어 감', JSON.stringify(await replaced()) === '[false,false,true,true,false,false]');
   judgeFail = null;
   await sleep(500);

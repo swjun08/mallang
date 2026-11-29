@@ -7,14 +7,16 @@
   - **반별 하루 숫자** — 살펴본 글 수, 공격적인 글 수, 바꿔 보여 준 횟수, 그날 쓴 기기 수 같은 숫자예요.
   - **판정 결과** — 같은 글을 모두에게 똑같이 보여 주려고, 글의 지문(sha256)과 함께 30일 저장해요. 판정 결과에는 글에서 공격적인 부분(`evidence`)과 바꾼 문장(`rewrite`)이 들어 있어요.
 - 글 전체, 누가 봤는지, 어느 사이트였는지는 남기지 않아요. 학생이 쓰는 중인 글은 판정 결과도 저장하지 않아요.
-- Claude API 키는 서버에만 있어요(Edge Function 비밀 값 `ANTHROPIC_API_KEY`). 학생·선생님 브라우저에는 키가 없어요.
+- Claude API 키는 선생님이 관리 화면에서 넣어요. Edge Function `judge`가 자기만 아는 비밀값으로 먼저 잠근 뒤 Supabase Vault에 둬서, DB와 그 로그·백업에는 키 원문이 없어요. 잠긴 값을 열어 쓰는 건 `judge`뿐이에요(아래 "선생님 Claude 키"). 학생·선생님 브라우저에는 키가 없어요.
+- 서버 비밀 값 `MALLANG_KEY_SECRET`은 선생님 키를 잠그는 값이에요. 있어야 선생님 키를 넣고 쓸 수 있고, **한 번 정한 뒤에는 바꾸지 않아요**(바꾸면 넣어 둔 키를 모두 다시 넣어야 해요). `scripts/deploy.sh`가 처음 한 번 만들어요.
+- 서버 비밀 값 `ANTHROPIC_API_KEY`는 키를 넣지 않은 학교에 쓰는 예비 키예요. 없어도 돼요.
 
 ## 계정
 
 | | 로그인 | 토큰 |
 |---|---|---|
 | 선생님 | 이메일 + 비밀번호 | `t_…` (60일) |
-| 학생 | 반 코드 6자리 + 이름 | `s_…` (반에서 나가거나 선생님이 내보낼 때까지) |
+| 학생 | 반 코드 6자리 + 별명 | `s_…` (반에서 나가거나 선생님이 내보낼 때까지) |
 
 토큰은 서버에 지문(sha256)으로만 저장해요. 비밀번호는 bcrypt로 저장해요.
 반 코드는 `ABCDEFGHJKMNPQRSTUVWXYZ23456789` 31글자에서 6자리(헷갈리는 I·L·O·0·1 제외)예요.
@@ -22,9 +24,11 @@
 ## 부르는 법
 
 ```
-POST {url}/rest/v1/rpc/{함수}        headers: apikey: {key}, Authorization: Bearer {key}, Content-Type: application/json
+POST {url}/rest/v1/rpc/{함수}        headers: apikey: {key}, Content-Type: application/json
 POST {url}/functions/v1/judge        headers: 같음
 ```
+
+`{key}`는 공개 키예요(새 프로젝트는 `sb_publishable_…`, 예전 프로젝트는 anon 키). 예전 anon 키(JWT, `eyJ…`)일 때만 `Authorization: Bearer {key}`도 같이 보내요. 새 공개 키는 JWT가 아니라서 `Authorization`에 실으면 JWT를 검사하는 곳에서 거절될 수 있어요. 확장은 `src/config.js`의 `{ url, key }`로 이 둘을 알아요.
 
 모두 POST로 불러요. 실패하면 HTTP 400과 `{"message": "코드"}` 가 와요(judge는 아래 표). 코드는 아래 목록 그대로예요.
 
@@ -57,15 +61,17 @@ POST {url}/functions/v1/judge        headers: 같음
 | `teacher_update` | `p_token, p_name, p_school` | `me` |
 | `teacher_password` | `p_token, p_old, p_new` | `null` — 다른 기기는 로그아웃돼요 |
 | `teacher_logout` | `p_token` | `null` |
-| `teacher_delete` | `p_token, p_password` | `null` — 계정과 반·학생·기록을 모두 지워요 |
+| `teacher_delete` | `p_token, p_password` | `null` — 계정과 반·학생·기록, 넣어 둔 Claude 키(Vault 값까지)를 모두 지워요 |
+| `ai_key_delete` | `p_token` | `null` — 넣어 둔 Claude 키를 지워요(Vault 값까지). 키를 넣는 건 `judge`가 해요(아래 "선생님 Claude 키") |
 
 선생님 `me`:
 
 ```json
 {
-  "role": "teacher", "email": "t@school.kr", "name": "문서연", "school": "서울인공지능고등학교",
+  "role": "teacher", "email": "t@school.kr", "name": "김말랑", "school": "말랑고등학교",
   "policy": { "blocklist": ["*casino*"], "level_lock": null, "allow_pause": false, "school_hours_only": false },
   "min_users": 5,
+  "ai": { "hint": "sk-ant-…ab12", "added": "2026-11-29", "bad": false, "low": false },
   "classes": [
     { "id": "uuid", "name": "1학년 3반", "code": "K7M2QX", "members": 24, "users": 19, "small": false,
       "today": { "seen": 310, "attack": 12, "softened": 9, "hidden": 3,
@@ -75,10 +81,11 @@ POST {url}/functions/v1/judge        headers: 같음
 }
 ```
 
+- `ai`는 넣어 둔 Claude 키의 상태예요. 키가 없으면 `null`. `hint`는 앞 7글자와 끝 4글자, `added`는 넣은 날(한국 시간), `bad`는 Anthropic이 이 키를 받지 않게 됐는지예요(그러면 관리 화면이 새 키를 달라고 해요). `low`는 이 키의 계정에 크레딧이 떨어졌는지예요(키는 그대로 두고, 관리 화면이 Claude Console → Billing에서 충전하라고 알려요. 충전하면 다음 판별부터 다시 돌아요). 키 원문은 어떤 응답에도 오지 않아요.
 - `members`는 반에 들어온 기기 수(명단), `users`는 **오늘** 말랑을 쓴 기기 수예요.
 - **오늘 쓴 기기가 `min_users`(5)대가 안 되면 `today`는 `null`이고 `small`이 `true`예요.** 한두 명뿐인 반은 "반 숫자"가 곧 그 학생 한 사람의 숫자라서 보여 주지 않아요. 0으로 보여 주지 말고 "오늘 학생 다섯 명 이상이 쓰면 숫자가 보여요"처럼 알려 주세요.
 
-가입은 누구나 할 수 있고, 이메일이 진짜인지·선생님이 맞는지는 확인하지 않아요. 그래서 AI 비용은 계정이 아니라 **서비스 전체 하루 한도**가 막아요(아래 "하루 한도").
+가입은 누구나 할 수 있고, 이메일이 진짜인지·선생님이 맞는지는 확인하지 않아요. 선생님이 넣은 키로 묻는 글은 그 키의 계정으로 요금이 나가요. 운영자가 예비 키(`ANTHROPIC_API_KEY`)를 둔다면 그 비용은 계정이 아니라 **서비스 전체 하루 한도**가 막아요(아래 "하루 한도").
 
 ### 틀린 횟수 세기
 
@@ -98,7 +105,7 @@ POST {url}/functions/v1/judge        headers: 같음
 |---|---|---|
 | `class_create` | `p_token, p_name` | 반 하나(위 `classes` 원소 모양). 이름은 30자까지 |
 | `class_rename` | `p_token, p_class, p_name` | 반 하나 |
-| `class_new_code` | `p_token, p_class` | 반 하나(코드만 바뀜 — 이미 들어온 학생은 그대로) |
+| `class_new_code` | `p_token, p_class, p_kick (없어도 됨, 기본 false)` | 반 하나(코드만 바뀜 — 이미 들어온 학생은 그대로). `p_kick`이 `true`면 들어와 있던 기기도 모두 내보내요(코드가 새어 모르는 기기가 들어왔을 때). 내보낸 기기는 새 코드로만 다시 들어올 수 있어요 |
 | `class_delete` | `p_token, p_class` | `null` — 학생·기록도 함께 지워져요 |
 | `member_list` | `p_token, p_class` | `[{id, name, joined: "2026-11-29", last_seen: "2026-11-29"|null}]` |
 | `member_remove` | `p_token, p_member` | `null` |
@@ -116,9 +123,12 @@ POST {url}/functions/v1/judge        headers: 같음
 
 ```json
 { "role": "student", "name": "서준", "class": { "id": "uuid", "name": "1학년 3반" },
-  "school": "서울인공지능고등학교",
-  "policy": { "blocklist": ["*casino*"], "level_lock": 2, "allow_pause": false, "school_hours_only": false } }
+  "school": "말랑고등학교",
+  "policy": { "blocklist": ["*casino*"], "level_lock": 2, "allow_pause": false, "school_hours_only": false },
+  "ai": { "bad": false, "low": false } }
 ```
+
+`ai`는 반 선생님이 Claude 키를 넣었는지만 알려 줘요(없으면 `null`, Anthropic이 받지 않게 된 키면 `bad: true`, 크레딧이 떨어진 키면 `low: true`). 팝업이 AI가 안 되는 까닭을 맞게 적으려고 쓰고, 키도 `hint`도 학생에게는 가지 않아요.
 
 학생 이름은 실명이 아니어도 돼요(별명이나 번호, 20자까지). 선생님이 기기를 구분하는 데만 써요.
 
@@ -207,6 +217,12 @@ POST {url}/functions/v1/judge        headers: 같음
 
 `quota`가 붙어 오면 오늘은 새 글을 더 물어보지 않는 게 좋아요(저장된 판정은 한도와 상관없이 계속 받아요). 줄 판정이 하나도 없을 때만 429예요.
 
+**쓸 Claude 키가 없어 새 글을 묻지 못했을 때**도 같아요. 저장된 판정은 주고 나머지는 `null`, 그리고 `"no_key": true`와 까닭(`detail`, 아래 `NO_KEY`와 같음)을 붙여요. 줄 판정이 하나도 없을 때만 503 `NO_KEY`예요.
+
+```json
+{ "results": [ { "severity": 0, … }, null ], "no_key": true, "detail": "no_credit" }
+```
+
 실패는 `{ "code": … }` 로 와요.
 
 | HTTP | code | 뜻 |
@@ -214,7 +230,7 @@ POST {url}/functions/v1/judge        headers: 같음
 | 401 | `AUTH` | 토큰이 틀림 |
 | 429 | `QUOTA` | 오늘 쓸 수 있는 양을 다 썼고, 이 요청에 줄 판정이 하나도 없음 |
 | 400 | `BAD_REQUEST` | 요청 모양이 틀림 |
-| 503 | `NO_KEY` | 서버에 Claude 키가 없거나(`detail` 없음) 틀림(`detail: "bad_key"`) |
+| 503 | `NO_KEY` | 쓸 Claude 키가 없어 줄 판정이 하나도 없음: 반 선생님이 키를 넣지 않았고 서버 예비 키도 없음(`detail` 없음), Anthropic이 선생님 키를 받지 않음(`detail: "bad_key"`), 선생님 키의 크레딧이 떨어짐(`detail: "no_credit"`) |
 | 502 | `AI` | 새로 물어본 글에서 판정을 하나도 얻지 못함. `detail`: `connection`, `bad_output`, `db`, 또는 Claude가 준 상태와 종류(`"529 overloaded_error"`) |
 
 - 모델은 `claude-haiku-5-5`, 생각은 적게(`effort: low`), 답은 JSON 스키마로 받아요. 공격이 있는 글만 답하게 해서(나머지는 서버가 "공격 없음"으로 채워요) 답이 짧아요.
@@ -223,6 +239,46 @@ POST {url}/functions/v1/judge        headers: 같음
 - 글은 2,000자씩 나눠 한꺼번에 물어요(평범한 댓글 묶음은 한 번). Claude를 한 번 부를 때 25초까지만 기다려요. 묶음이 시간을 넘기거나 거절되면 반으로 나눠 다시 물어요. 요청 하나는 길어야 1분 안에 답해요.
 - 글 하나가 끝까지 거절되면 가려요(`severity 3, keep false`). 이 판정은 1시간만 저장해요. 글 하나가 시간을 넘기면 그 글은 `null`이에요.
 - Claude의 답이 약속한 모양이 아니면(없는 번호, 같은 번호 두 번) 그 답은 통째로 버리고 저장하지 않아요(`bad_output`).
+
+### 선생님 Claude 키
+
+선생님이 관리 화면(설정 → AI 연결)에 붙인 Claude API 키로 그 선생님의 모든 반 학생 기기와 선생님 기기의 판별이 돌아요. 요금도 그 키의 계정으로 나가요.
+
+넣기(judge에 보내요): `{ "action": "key", "token": "t_…", "key": "sk-ant-…" }` → `{ "ai": { "hint": "sk-ant-…ab12", "added": "2026-11-29", "bad": false, "low": false } }`
+
+1. 모양 확인 — 앞뒤 공백은 걷고, `sk-ant-` 뒤에 영문·숫자·`-`·`_`가 20~250자여야 해요. 아니면 Anthropic에 묻지 않고 `KEY_FORMAT`. 관리자 키(`sk-ant-admin…`)와 로그인 토큰(`sk-ant-oat…`)은 `KEY_KIND`예요.
+2. 횟수 — `ai_key_try(p_token, p_from)`가 Anthropic에 확인해 본 횟수를 한 시간 동안 세요(맞든 틀리든): **선생님 하나 10번, 요청이 온 인터넷 주소 하나 30번(IPv6는 앞 64비트), 서비스 전체 300번.** 하나라도 다 찼으면 `KEY_SLOW`이고, 아닐 때만 셋 모두에 하나씩 더해요. 동시에 몰려도 한 줄로 세워서 넘지 않아요. 남의 키가 살아 있는지 이 서버로 알아보지 못하게 하려는 거예요.
+3. 확인 — Anthropic에 모델 목록(`GET /v1/models`)을 물어봐요. 요금이 나가지 않는 요청이에요. 401·403이면 `KEY_WRONG`이고 저장하지 않아요.
+4. 저장 — `judge`가 키를 `MALLANG_KEY_SECRET`으로 잠가서(AES-GCM, 그 선생님 id에 묶어서) `ai_key_save`에 넘겨요. 있던 키는 지우고(Vault 값까지) 잠긴 값(`v1.…`)을 Vault에 넣어요. `ai_key_save`는 잠긴 모양이 아닌 값은 받지 않아요. "맞지 않음"·"크레딧 없음" 표시도 새로 시작해요.
+
+| HTTP | code | 뜻 |
+|---|---|---|
+| 400 | `KEY_FORMAT` | Claude API 키 모양이 아님(일부만 복사, 다른 회사 키) |
+| 400 | `KEY_KIND` | 관리자 키나 로그인 토큰(Claude Console → API Keys에서 만든 키가 아님) |
+| 400 | `KEY_WRONG` | Anthropic이 받지 않은 키(지운 키, 막힌 키) |
+| 429 | `KEY_SLOW` | 한 시간 확인 횟수를 넘김(선생님 10번 · 같은 주소 30번 · 서비스 전체 300번) |
+| 401 | `AUTH` | 선생님 토큰이 아님(학생 토큰도 못 넣어요) |
+| 502 | `KEY_CHECK` | Anthropic이나 DB에 닿지 못함(잠시 뒤 다시), 또는 서버에 `MALLANG_KEY_SECRET`이 없음 |
+
+지우기는 RPC `ai_key_delete`예요.
+
+**키가 어디에 어떻게 있나**
+
+- DB에는 키 원문이 들어오지 않아요. `judge`가 Edge Function 비밀 `MALLANG_KEY_SECRET`으로 잠근 값을 Supabase Vault(`vault.secrets`)에 두고, Vault가 한 번 더 암호화해요. 그래서 DB 로그·백업·WAL이 새도 키를 쓸 수 없어요. 선생님 id에 묶어 잠가서 DB 안에서 다른 선생님 줄로 옮겨도 열리지 않아요.
+- `teacher_keys` 표에는 Vault 안의 자리(`secret_id`), 화면에 보여 줄 `hint`, 넣은 때, Anthropic이 받지 않은 때(`bad_at`), 크레딧이 떨어진 때(`low_at`)만 있어요.
+- 잠긴 값을 꺼내는 함수 `judge_key`와 `ai_key_try`·`ai_key_save`·`judge_key_mark`는 `service_role`만 부를 수 있어요. 그 키와 잠금 비밀값은 Edge Function `judge`에만 있어요. 공개 키, 로그인 JWT(`authenticated`), 선생님·학생 토큰으로는 부를 수 없어요(`test/server.test.mjs`가 확인해요).
+- 원문은 어떤 응답에도, 로그에도 나가지 않아요. 화면에는 `hint`와 넣은 날만 보여요.
+- 키를 바꾸거나 지우거나 계정을 지우면 Vault 값도 함께 지워요(`teacher_keys` 줄이 지워질 때 트리거가 지워요).
+- `MALLANG_KEY_SECRET`을 바꾸면 넣어 둔 키를 열 수 없어서, 다음 판별 때 "맞지 않음"이 되고 선생님마다 다시 넣어야 해요. 이 값이 없으면 선생님 키를 넣지도(`KEY_CHECK`) 쓰지도 않고 서버 예비 키만 써요.
+
+**판별할 때**
+
+- 판별 요청의 토큰(학생·선생님)으로 반 선생님을 찾아 그 선생님의 키로 물어요.
+- 선생님 키가 없거나 "맞지 않음"인 키면 서버 예비 키 `ANTHROPIC_API_KEY`(있으면)로 물어요. 그것도 없으면 Claude에 묻지 않고 `NO_KEY`예요(저장된 판정은 주고 `no_key`, 줄 판정이 없으면 503). 확장은 새 글을 욕설 사전으로만 가리고 "선생님이 AI 키를 넣으면 말투도 바꿔 줘요 · 지금은 욕설만 가려요"로 알려요.
+- Anthropic이 선생님 키를 401·403으로 거절하면 그 키에 "맞지 않음"(`bad_at`)을 적고 `NO_KEY`(`detail: "bad_key"`)로 답해요. 그 뒤로는 그 키로 묻지 않아요. `teacher_me`와 학생 `me`의 `ai.bad`가 `true`가 돼서 관리 화면은 새 키를 달라고 하고, 팝업은 까닭을 적어요. 새 키를 넣으면 풀려요.
+- Anthropic이 크레딧이 떨어졌다고 답하면(400, "credit balance") 그 키에 "크레딧 없음"(`low_at`)을 적고 `NO_KEY`(`detail: "no_credit"`)로 답해요. 이 키는 계속 써 봐요(Anthropic은 이런 요청에 요금을 매기지 않아요). 충전한 뒤 판정을 하나라도 얻으면 표시가 풀려요. `ai.low`가 `true`인 동안 관리 화면은 Billing에서 충전하라고 하고, 팝업은 까닭을 적어요.
+- `judge`를 먼저 올리고 마이그레이션 `20261129100000_ai_key.sql`을 아직 넣지 않았으면(`judge_key`가 없음) 서버 예비 키로만 돌아요.
+- 저장된 판정은 키와 상관없이 모든 학교가 함께 써요. 어느 학교의 키로 판정한 글을 다른 학교 기기가 다시 받을 수 있어요(다시 묻지 않으니 요금은 한 번만 나가요). 하루 한도(아래)는 어느 키로 묻든 똑같이 걸려요.
 
 ### 숫자 세기
 
@@ -250,7 +306,7 @@ POST {url}/functions/v1/judge        headers: 같음
 
 - Claude를 부르기 **전에** 한도에서 먼저 떼어 놓아요. 그래서 요청이 한꺼번에 몰려도 한도를 넘지 않아요.
 - Claude에 보낸 글은 호출이 실패해도 센 것으로 둬요. 보내지 못한 글(키 없음, 시간이 모자라 못 보냄)만 돌려놔요.
-- 가입을 확인하지 않으니 계정을 많이 만들어도 넘을 수 없는 건 서비스 전체 한도뿐이에요. 운영자는 이 숫자를 Claude 예산에 맞춰 두세요.
+- 가입을 확인하지 않으니 계정을 많이 만들어도 넘을 수 없는 건 서비스 전체 한도뿐이에요. 예비 키를 둔다면 이 숫자를 그 키의 예산에 맞춰 두세요.
 
 ```sql
 update settings set ai_daily_cap = 300000;
@@ -258,7 +314,7 @@ update settings set ai_daily_cap = 300000;
 
 ## 내 컴퓨터에서 돌리기
 
-도커만 있으면 돼요. 데이터베이스, PostgREST, Edge Function 세 개를 띄우고 가상 학교(반 6개, 두 달 치 숫자)를 채워 넣어요.
+도커와 Node.js(22 이상)만 있으면 돼요. 데이터베이스, PostgREST, Edge Function 세 개를 띄우고 가상 학교(반 6개, 두 달 치 숫자)를 채워 넣어요.
 
 ```bash
 ./scripts/local-stack.sh up
@@ -276,7 +332,7 @@ node test/server.test.mjs
 ./scripts/local-stack.sh down
 ```
 
-- `up`은 Claude 대신 가짜 응답기를 붙여요(키 없이 전체 흐름 확인). 진짜 Claude로 보려면 `supabase/.env.local`에 `ANTHROPIC_API_KEY=sk-ant-…` 한 줄을 넣고 `./scripts/local-stack.sh up real`로 띄워요(이 파일은 깃에 올라가지 않아요).
+- `up`은 Claude 대신 가짜 응답기를 붙여요(키 없이 전체 흐름 확인). 가짜 응답기는 모델 목록(`GET /v1/models`)도 흉내 내고, `sk-ant-bad`로 시작하는 키는 401로 거절하고, `sk-ant-low`로 시작하는 키에는 크레딧이 떨어졌다고(400) 답해요. 그래서 관리 화면의 AI 연결에 아무 가짜 키(`sk-ant-api03-` 뒤에 20글자 이상)나 넣어 볼 수 있어요. 가상 학교 선생님(`demo@mallang.test`)에게는 가짜 키가 미리 들어가 있고, 잠금 비밀값 `MALLANG_KEY_SECRET`도 내 컴퓨터용 값을 넣어 줘요. 키를 넣지 않은 반은 서버 예비 키(가짜 값 `fake`)로 돌아요. `up nokey`로 띄우면 예비 키 없이 실제 서버처럼 선생님 키로만 돌아요. 진짜 Claude로 보려면 `supabase/.env.local`에 `ANTHROPIC_API_KEY=sk-ant-…` 한 줄을 넣고 `./scripts/local-stack.sh up real`로 띄워요(이 파일은 깃에 올라가지 않아요).
 - `env`가 내놓는 주소와 키를 확장의 저장소 `server` 칸에 넣으면 확장이 이 서버를 봐요.
 - 쓰고 있는 서버를 그대로 둔 채 하나 더 띄우려면 이름과 포트를 따로 줘요: `STACK=dev2 PORT=54331 ./scripts/local-stack.sh up`, 테스트도 `STACK=dev2 PORT=54331 node test/server.test.mjs`.
 - 가상 학교의 로그인 정보와 반 코드는 `supabase/.env.example`에 있어요.
@@ -287,11 +343,21 @@ node test/server.test.mjs
 ./scripts/deploy.sh <프로젝트-ref>
 ```
 
-표와 함수를 올리고 `judge`를 배포한 뒤, 확장이 볼 주소와 공개 키를 `src/config.js`에 적어 줘요. 그다음 Claude 키를 서버 비밀 값으로 넣으면 끝이에요.
+하는 일:
+
+1. 마이그레이션을 이름 순서대로 올려요: `20261129000000_init.sql`(표·함수) → `20261129100000_ai_key.sql`(선생님 Claude 키: Vault 확장을 켜고 `teacher_keys`·키 함수를 만들고, `class_new_code`를 `p_kick`이 있는 것으로 바꿔요). `db push`는 프로젝트에 기록되지 않은 것만 올리니, 예전에 이 스크립트로 첫 번째를 올렸다면 두 번째만 올라가요. 첫 번째를 다른 방법(대시보드 SQL 편집기 등)으로 넣었다면 기록이 없어 다시 올리려다 실패하니, 먼저 `npx supabase migration repair --status applied 20261129000000`으로 적어 둬요. 무엇이 올라갈지는 `npx supabase db push --dry-run`으로 미리 볼 수 있어요.
+2. 선생님 키를 잠그는 비밀값 `MALLANG_KEY_SECRET`이 Edge Function 비밀(Secrets)에 없을 때만 임의의 긴 값으로 만들어요. 있으면 그대로 둬요(바꾸면 넣어 둔 선생님 키를 모두 다시 넣어야 해요). 비밀 목록을 읽지 못하면 알려만 주니, 그때는 대시보드 Edge Functions → Secrets에서 직접 확인해요.
+3. `judge`를 JWT 검사 없이(`--no-verify-jwt`) 배포해요. 우리 토큰(`s_…`/`t_…`)으로 직접 확인하니까요.
+4. 확장이 볼 주소(`https://<ref>.supabase.co`)와 공개 키(`sb_publishable_…`, 없으면 예전 anon 키)를 `src/config.js`에 적어요. 비밀 키(`sb_secret_…`, service_role)는 확장에 넣지 않아요.
+
+`judge`는 서버 키를 `SUPABASE_SECRET_KEYS`(새 비밀 키)나 `SUPABASE_SERVICE_ROLE_KEY`(예전 키)에서 읽어요. 둘 다 Supabase가 Edge Function에 넣어 주니 따로 넣을 건 없어요.
+
+Claude 키는 선생님마다 관리 화면에서 넣으니 `MALLANG_KEY_SECRET` 말고는 서버 비밀 값을 넣지 않아도 돼요. 키를 넣지 않은 학교도 AI로 돌리고 싶을 때만 예비 키를 넣어요(그 요금은 운영자 계정으로 나가요). `ANTHROPIC_BASE_URL`은 넣지 않아요(가짜 Claude용이라 127.0.0.1·localhost가 아니면 무시해요).
 
 ```bash
 npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-…
 ```
 
-- Claude Console → Settings → Spend limits에서 **월 지출 한도를 꼭 걸어 두세요.** 가입이 열려 있고 하루 한도는 글 수로 세서(긴 글은 더 비싸요), 돈을 실제로 막는 건 이 한도예요. 서비스 전체 하루 한도(`settings.ai_daily_cap`)도 예산에 맞춰 낮춰 두세요.
+- 선생님 키의 요금은 그 키의 계정으로 나가요. 관리 화면에 Claude Console의 지출 한도(Spend limits)를 걸어 두라고 적어 두었어요. 서비스의 하루 한도(위)는 글 수로 세서(긴 글은 더 비싸요) 돈을 정확히 막지는 못해요.
+- 예비 키를 둔다면 그 계정에도 **월 지출 한도를 꼭 걸어 두세요.** 가입이 열려 있어서 예비 키의 돈을 실제로 막는 건 이 한도예요. 서비스 전체 하루 한도(`settings.ai_daily_cap`)도 예산에 맞춰 낮춰 두세요.
 - 시범 운영 중에 선생님 계정을 운영자가 만들어 줄 거라면, 계정을 만든 뒤 가입을 닫을 수 있어요: `revoke execute on function public.teacher_signup(text, text, text, text) from anon, authenticated;` (다시 열 때는 `grant execute … to anon, authenticated;`)

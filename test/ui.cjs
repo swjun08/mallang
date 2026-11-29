@@ -1,7 +1,7 @@
 // 팝업과 관리 화면의 흐름과 모양을 확인한다. 확장을 Chromium에 올리되, 배경(서비스 워커)과 저장소는
 // 화면마다 가짜로 바꿔 끼운다 — 서버나 배경 코드 없이 화면만 따로 돌고, 장면마다 처음 상태를 정할 수 있다.
 //   node test/ui.cjs [출력 폴더]   → PASS/FAIL 줄 + 화면 캡처(밝게·어둡게)
-const { chromium } = require('/Users/bagseojun/.npm/_npx/9833c18b2d85bc59/node_modules/playwright-core');
+const { chromium, CHROME } = require('./chrome.cjs');
 const path = require('path');
 const EXT = path.resolve(__dirname, '..');
 const OUT = path.resolve(process.argv[2] || path.join(require('os').tmpdir(), 'mallang-ui'));
@@ -39,9 +39,10 @@ const BOARDS = {
   [M1]: { month: M1, months: [M0, M1], min_seen: 100, school: { seen: 3100, attack: 62, score: 98.0, prev_score: null }, improved: null,
     rows: [row('c5', '2학년 3반', 900, 10, 2, 98.9, null, 1), row('c1', '1학년 3반', 1100, 10, 1, 99.1, null, 1), row('c2', '1학년 4반', 500, 11, 0, 97.8, null, 3)] },
 };
-const TEACHER = { email: 't@school.kr', name: '문서연', school: '서울인공지능고등학교', policy: POLICY, classes: CLASSES, members: MEMBERS, boards: BOARDS };
-const meT = (db = TEACHER) => ({ role: 'teacher', email: db.email, name: db.name, school: db.school, policy: db.policy, classes: db.classes, min_users: 5 });
-const meS = { role: 'student', name: '서준', class: { id: 'c5', name: '2학년 3반' }, school: '서울인공지능고등학교', policy: { ...POLICY, level_lock: 2 } };
+const TEACHER = { email: 't@school.kr', name: '김말랑', school: '말랑고등학교', policy: POLICY, classes: CLASSES, members: MEMBERS, boards: BOARDS };
+const meT = (db = TEACHER) => ({ role: 'teacher', email: db.email, name: db.name, school: db.school, policy: db.policy, classes: db.classes, min_users: 5, ai: db.ai ?? null });
+const KEY = { hint: 'sk-ant-…ab12', added: TODAY, bad: false, low: false }; // 서버는 키 원문 대신 이것만 준다
+const meS = { role: 'student', name: '서준', class: { id: 'c5', name: '2학년 3반' }, school: '말랑고등학교', policy: { ...POLICY, level_lock: 2 } };
 const RANK = { month: M0, score: 98.2, prev_score: 98.9, place: 4, of: 6, seen: 760, min_seen: 100 };
 const STATS = { day: TODAY, softened: 41, hidden: 4, types: { 욕설: 19, 조롱: 13, '외모 비하': 7, 혐오: 4, 비꼼: 2 } };
 // 학생에게는 3등 안의 반과 자기 반만 온다
@@ -77,7 +78,7 @@ function stub(seed) {
       tell(ch);
     },
   };
-  const me = () => ({ role: 'teacher', email: db.email, name: db.name, school: db.school, policy: clone(db.policy), classes: clone(db.classes) });
+  const me = () => ({ role: 'teacher', email: db.email, name: db.name, school: db.school, policy: clone(db.policy), classes: clone(db.classes), ai: clone(db.ai ?? null) });
   const no = (code, message) => ({ ok: false, code, message });
   const login = async () => (await local.set({ auth: { role: 'teacher', me: me() } }), { ok: true, me: me() });
   const cls = (id) => db.classes.find((c) => c.id === id);
@@ -135,6 +136,15 @@ function stub(seed) {
         return { ok: true, data: clone(db.policy) };
       }
       if (m.fn === 'teacher_update') return Object.assign(db, { name: a.p_name, school: a.p_school }), { ok: true, data: me() };
+      // 진짜 서버처럼: 모양이 아니면 KEY_FORMAT, Anthropic이 안 받는 키(sk-ant-bad…)면 KEY_WRONG, 맞으면 앞뒤 몇 글자만 남긴다
+      if (m.fn === 'ai_key_save') {
+        if (!/^sk-ant-[\w-]{20,}$/.test(a.p_key)) return no('KEY_FORMAT', 'Claude API 키가 아닌 것 같아요. sk-ant-로 시작하는 키를 통째로 붙여 넣어 주세요.');
+        if (/^sk-ant-(admin|oat)/.test(a.p_key)) return no('KEY_KIND', '관리자 키나 로그인 토큰은 쓸 수 없어요. Claude Console → API Keys에서 만든 키를 넣어 주세요.');
+        if (a.p_key.startsWith('sk-ant-bad')) return no('KEY_WRONG', 'Anthropic이 이 키를 받지 않았어요. 지운 키는 아닌지, 끝까지 다 복사했는지 확인해 주세요.');
+        db.ai = { hint: `${a.p_key.slice(0, 7)}…${a.p_key.slice(-4)}`, added: seed.today, bad: false, low: false };
+        return { ok: true, data: { ai: clone(db.ai) } };
+      }
+      if (m.fn === 'ai_key_delete') return (db.ai = null), { ok: true, data: null };
       if (m.fn === 'ranking') return db.boards[a.p_month || seed.month] ? { ok: true, data: clone(db.boards[a.p_month || seed.month]) } : no('NOT_FOUND', '찾을 수 없어요. 새로고침한 뒤 다시 해 주세요.');
     }
     return no('BAD_REQUEST', '요청을 처리하지 못했어요. 다시 해 주세요.');
@@ -157,7 +167,7 @@ function stub(seed) {
 
 (async () => {
   const ctx = await chromium.launchPersistentContext(require('os').tmpdir() + '/mallang-ui-' + Date.now(), {
-    executablePath: '/Users/bagseojun/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    executablePath: CHROME,
     headless: true, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'ko-KR',
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
@@ -184,7 +194,7 @@ function stub(seed) {
   async function open(url, seed, size) {
     const p = await ctx.newPage();
     if (size) await p.setViewportSize(size);
-    await p.addInitScript(stub, { zero, month: M0, student: meS, ...seed });
+    await p.addInitScript(stub, { zero, month: M0, today: TODAY, student: meS, ...seed });
     p.on('pageerror', (e) => log.push(`FAIL [pageerror] ${e.message}`));
     await p.goto(url);
     await wait(p, 250);
@@ -286,6 +296,34 @@ function stub(seed) {
   await shot(p, 'popup-2-student-off');
   await p.close();
 
+  // 선생님이 Claude 키를 아직 안 넣었으면: 몇 시간이 지나도 왜 말투가 안 바뀌는지 알린다(키가 들어오면 배경이 지운다)
+  const noKey = (teacher, bad) => ({ ok: false, code: 'NO_KEY', detail: bad ? 'bad_key' : '', message: (teacher
+    ? bad ? 'AI 키가 맞지 않아요. 관리 화면에서 다시 넣어 주세요' : '관리 화면에서 AI 키를 넣으면 말투도 바꿔 줘요'
+    : bad ? '선생님의 AI 키가 맞지 않아요' : '선생님이 AI 키를 넣으면 말투도 바꿔 줘요') + ' · 지금은 욕설만 가려요', at: Date.now() - 3 * 3600e3 });
+  const okNow = { ok: true, ms: 800, at: Date.now() - 60e3 };
+  p = await open(POPUP, student({ aiStatus: noKey(false) }), POP);
+  step('팝업 학생: 선생님 키가 없으면 세 시간 뒤에 열어도 알림', (await txt(p, '#ai')) === '선생님이 AI 키를 넣으면 말투도 바꿔 줘요 · 지금은 욕설만 가려요');
+  await shot(p, 'popup-2-student-nokey');
+  await p.close();
+  p = await open(POPUP, student({ aiStatus: { ...noKey(false), code: 'AI', message: 'AI 연결에 문제가 있어요. 그동안은 욕설만 가려요.' } }), POP);
+  step('팝업 학생: 다른 AI 실패는 30분이 지나면 알리지 않음', !(await seen(p, '#ai')));
+  await p.close();
+  // 서버가 알려 준 선생님 키 상태(me.ai)만으로도: 판별을 해 보기 전이어도 왜 말투가 안 바뀌는지 안다
+  const withAi = (ai, more = {}) => ({ storage: { auth: { role: 'student', me: { ...meS, ai } }, policy: meS.policy, rank: RANK, stats: STATS, ...more }, db: STUDENT });
+  p = await open(POPUP, withAi(null), POP);
+  step('팝업 학생: 선생님이 키를 안 넣었으면(me.ai) 판별 전에도 알림', (await txt(p, '#ai')) === '선생님이 AI 키를 넣으면 말투도 바꿔 줘요 · 지금은 욕설만 가려요');
+  await p.close();
+  p = await open(POPUP, withAi({ bad: false, low: true }), POP);
+  step('팝업 학생: 선생님 키의 크레딧이 떨어졌으면 그대로 알림', (await txt(p, '#ai')) === '선생님 AI 키의 크레딧이 떨어졌어요 · 지금은 욕설만 가려요');
+  await shot(p, 'popup-2-student-nocredit');
+  await p.close();
+  p = await open(POPUP, withAi(null, { aiStatus: okNow }), POP);
+  step('팝업 학생: 키가 없어도 AI가 방금 잘 돌았으면(서버 예비 키) 알리지 않음', !(await seen(p, '#ai')));
+  await p.close();
+  p = await open(POPUP, withAi({ bad: false, low: false }), POP);
+  step('팝업 학생: 키가 맞으면 알림 없음', !(await seen(p, '#ai')));
+  await p.close();
+
   p = await open(POPUP, student({ rank: { ...RANK, score: null, prev_score: null, place: null, seen: 40 }, stats: null }), POP);
   step('팝업 학생: 글이 모자라면 집계 중', (await txt(p, '#rank')).includes('아직 집계 중이에요') && (await txt(p, '#rank')).includes('60개를 더 보면'));
   await shot(p, 'popup-2-student-new');
@@ -301,15 +339,27 @@ function stub(seed) {
   await p.close();
 
   // ── 팝업 3: 선생님 ────────────────────────────────────────
-  p = await open(POPUP, { storage: { auth: { role: 'teacher', me: meT() } }, db: TEACHER }, POP);
+  p = await open(POPUP, { storage: { auth: { role: 'teacher', me: meT({ ...TEACHER, ai: KEY }) } }, db: { ...TEACHER, ai: KEY } }, POP);
   step('팝업 선생님: 학교 전체 숫자', (await txt(p, '#hero-text')).includes('13개') && (await txt(p, '#who')) === '선생님');
   step('팝업 선생님: 순위 카드 대신 관리 화면 버튼', (await seen(p, '#manage')) && !(await seen(p, '#rank')));
+  step('팝업 선생님: AI가 잘 돌면 알림 없음', !(await seen(p, '#ai')));
   await shot(p, 'popup-3-teacher');
   await p.click('#manage');
   step('팝업 선생님: 관리 화면 열기', (await p.evaluate(() => window.__tabs[0])).endsWith('dashboard/dashboard.html'));
   await p.click('#leave');
   await wait(p, 300);
   step('팝업 선생님: 로그아웃은 바로', await seen(p, '#out'));
+  await p.close();
+
+  p = await open(POPUP, { storage: { auth: { role: 'teacher', me: meT({ ...TEACHER, ai: { ...KEY, bad: true } }) }, aiStatus: noKey(true, true) }, db: { ...TEACHER, ai: { ...KEY, bad: true } } }, POP);
+  step('팝업 선생님: 키가 맞지 않으면 관리 화면에서 다시 넣으라고', (await txt(p, '#ai')) === 'AI 키가 맞지 않아요. 관리 화면에서 다시 넣어 주세요 · 지금은 욕설만 가려요');
+  await shot(p, 'popup-3-teacher-badkey');
+  await p.close();
+  p = await open(POPUP, { storage: { auth: { role: 'teacher', me: meT({ ...TEACHER, ai: { ...KEY, low: true } }) } }, db: { ...TEACHER, ai: { ...KEY, low: true } } }, POP);
+  step('팝업 선생님: 크레딧이 떨어졌으면 충전하라고', (await txt(p, '#ai')) === 'AI 키의 크레딧이 떨어졌어요. Claude Console에서 충전해 주세요 · 지금은 욕설만 가려요');
+  await p.close();
+  p = await open(POPUP, { storage: { auth: { role: 'teacher', me: meT() } }, db: TEACHER }, POP);
+  step('팝업 선생님: 키를 안 넣었으면 관리 화면에서 넣으라고', (await txt(p, '#ai')) === '관리 화면에서 AI 키를 넣으면 말투도 바꿔 줘요 · 지금은 욕설만 가려요');
   await p.close();
 
   // ── 관리 화면 1: 첫 화면 → 학생 ──────────────────────────
@@ -356,8 +406,8 @@ function stub(seed) {
   await p.click('[data-go=signup]');
   await p.fill('#signup [name=email]', 'taken');
   await p.fill('#signup [name=password]', 'short');
-  await p.fill('#signup [name=name]', '문서연');
-  await p.fill('#signup [name=school]', '서울인공지능고등학교');
+  await p.fill('#signup [name=name]', '김말랑');
+  await p.fill('#signup [name=school]', '말랑고등학교');
   await p.keyboard.press('Enter');
   step('가입: 이메일 모양', (await txt(p, '#signup [name=email] + .err')).includes('이메일 주소'));
   await p.fill('#signup [name=email]', 'taken@school.kr');
@@ -430,7 +480,16 @@ function stub(seed) {
   await shot(p, 'dash-3-new-code');
   await p.click('.cls-panel >> text=새로 만들기');
   await wait(p, 300);
-  step('코드 새로 만들기: 되묻고 바꿈', (await txt(p, '.cls .mono')) === 'N3WCQD');
+  step('코드 새로 만들기: 되묻고 바꿈(들어온 기기는 그대로)', (await txt(p, '.cls .mono')) === 'N3WCQD' && (await sentOf(p, 'class_new_code')).at(-1).args.p_kick === undefined);
+  await p.click('.cls >> nth=0 >> summary');
+  await p.click('.menu-list >> text=코드 새로 만들기');
+  step('코드 새로 만들기: 모두 내보내기는 고를 때만', !(await p.isChecked('.cls-panel [name=kick]')));
+  await p.check('.cls-panel [name=kick]');
+  step('코드 새로 만들기: 모두 내보내기를 고르면 무슨 일이 생기는지 다시 말함', (await txt(p, '.cls-panel p')).includes('모두 내보낼까요'));
+  await shot(p, 'dash-3-new-code-kick');
+  await p.click('.cls-panel >> text=새로 만들기');
+  await wait(p, 300);
+  step('코드 새로 만들기: 고른 것을 서버에 같이 보냄', (await sentOf(p, 'class_new_code')).at(-1).args.p_kick === true && !(await seen(p, '.cls-panel')));
   await p.click('.cls >> nth=0 >> summary');
   await p.click('.menu-list >> text=학생 보기');
   await wait(p, 300);
@@ -540,6 +599,56 @@ function stub(seed) {
   await shot(p, 'dash-4-rank-empty');
   await p.close();
 
+  // ── 관리 화면 5: AI 연결(선생님 Claude 키) ────────────────
+  p = await teacher('#settings');
+  step('AI 연결: 키가 없으면 얻는 법·요금이 어디로 나가는지·붙여 넣는 칸', (await txt(p, '#ai-state')) === '아직 연결 전이에요' && (await p.locator('#ai-how li').count()) === 3 &&
+    (await txt(p, '#ai-set')).includes('Claude Console') && (await txt(p, '#ai-set')).includes('요금은 이 키의 계정으로 나가요') && (await seen(p, '#ai-form')) && !(await seen(p, '#ai-btns')));
+  await shot(p, 'dash-5-ai-empty');
+  await p.click('#ai-form button[type=submit]');
+  step('AI 연결: 빈 칸이면 그 칸 아래에', (await txt(p, '#ai-form [name=key] + .err')) === 'Claude API 키를 적어 주세요.');
+  await p.fill('#ai-form [name=key]', 'api03-붙여넣다-만-키');
+  await p.keyboard.press('Enter');
+  await wait(p);
+  step('AI 연결: 키 모양이 아니면 이유', (await txt(p, '#ai-form [name=key] + .err')).includes('sk-ant-로 시작하는 키'));
+  await p.fill('#ai-form [name=key]', 'sk-ant-bad-01234567890123456789');
+  await p.keyboard.press('Enter');
+  await wait(p);
+  step('AI 연결: Anthropic이 안 받는 키는 저장하지 않고 이유', (await txt(p, '#ai-form [name=key] + .err')).includes('받지 않았어요') && (await txt(p, '#ai-state')) === '아직 연결 전이에요');
+  await p.fill('#ai-form [name=key]', 'sk-ant-admin01-0123456789012345678901234567');
+  await p.keyboard.press('Enter');
+  await wait(p);
+  step('AI 연결: 관리자 키·로그인 토큰은 받지 않고 어디서 만든 키를 넣을지 알려 줌', (await txt(p, '#ai-form [name=key] + .err')).includes('API Keys에서 만든 키'));
+  step('AI 연결: 붙여 넣은 키는 화면에 그대로 보이지 않음', (await p.evaluate(() => getComputedStyle(document.querySelector('#ai-form [name=key]')).webkitTextSecurity)) === 'disc');
+  await p.fill('#ai-form [name=key]', 'sk-ant-api03-mallang-test-key-0000ab12');
+  await p.keyboard.press('Enter');
+  await wait(p, 300);
+  const saved = (await txt(p, '#ai-set')).replace(/\s+/g, ' ');
+  step('AI 연결: 저장하면 앞뒤 몇 글자와 넣은 날만, 키 원문은 어디에도 없음 ' + JSON.stringify(saved.slice(0, 80)),
+    (await txt(p, '#ai-hint')) === 'sk-ant-…ab12' && saved.includes('에 넣었어요') && (await txt(p, '#ai-state')) === '연결됐어요' && !(await seen(p, '#ai-form')) &&
+    (await txt(p, '#ai-done')) === '키를 확인하고 저장했어요' && (await p.inputValue('#ai-form [name=key]')) === '' &&
+    !(await p.evaluate(() => JSON.stringify(window.__db) + document.body.innerHTML)).includes('mallang-test-key'));
+  await shot(p, 'dash-5-ai-saved');
+  await p.click('#ai-change');
+  step('AI 연결: 다른 키로 바꾸기 → 칸이 열리고 커서, 취소하면 닫힘', (await seen(p, '#ai-form')) && (await p.evaluate(() => document.activeElement?.name)) === 'key');
+  await p.click('#ai-cancel');
+  step('AI 연결: 취소', !(await seen(p, '#ai-form')) && (await seen(p, '#ai-btns')));
+  await p.click('#ai-del');
+  step('AI 연결: 지우기는 한 번 되물음', (await seen(p, '#ai-ask')) && (await txt(p, '#ai-ask')).includes('욕설만 가려요') && (await sentOf(p, 'ai_key_delete')).length === 0);
+  await p.click('#ai-ask-yes');
+  await wait(p, 300);
+  step('AI 연결: 지우면 처음 상태로', (await txt(p, '#ai-state')) === '아직 연결 전이에요' && (await seen(p, '#ai-form')) && (await txt(p, '#ai-saved')) === '키를 지웠어요');
+  await p.close();
+  p = await open(DASH + '#settings', { storage: { auth: { role: 'teacher', me: meT({ ...TEACHER, ai: { ...KEY, bad: true } }) } }, db: { ...TEACHER, ai: { ...KEY, bad: true } } });
+  step('AI 연결: Anthropic이 키를 받지 않게 됐으면 다시 넣어 달라고 하고 칸을 열어 둠', (await txt(p, '#ai-state')) === '키가 맞지 않아요' && (await txt(p, '#ai-lead')).includes('새 키를 넣어 주세요') &&
+    (await seen(p, '#ai-form')) && (await seen(p, '#ai-del')) && !(await seen(p, '#ai-change')));
+  await shot(p, 'dash-5-ai-badkey');
+  await p.close();
+  p = await open(DASH + '#settings', { storage: { auth: { role: 'teacher', me: meT({ ...TEACHER, ai: { ...KEY, low: true } }) } }, db: { ...TEACHER, ai: { ...KEY, low: true } } });
+  step('AI 연결: 크레딧이 떨어졌으면 어디서 충전하는지 알리고 키는 그대로', (await txt(p, '#ai-state')) === '크레딧이 떨어졌어요' && (await txt(p, '#ai-lead')).includes('Billing에서 충전') &&
+    !(await seen(p, '#ai-form')) && (await seen(p, '#ai-change')) && (await txt(p, '#ai-hint')) === 'sk-ant-…ab12');
+  await shot(p, 'dash-5-ai-nocredit');
+  await p.close();
+
   // ── 관리 화면 5: 설정 ─────────────────────────────────────
   p = await teacher('#settings');
   step('설정: 저장된 값', (await p.inputValue('#block')) === '*casino*\nexample-game.com' && (await txt(p, '#block-count')) === '2개' && (await p.locator('#block-save').isDisabled()));
@@ -569,10 +678,10 @@ function stub(seed) {
   await p.click('#account-save');
   step('계정: 빈 이름', (await txt(p, '#account [name=name] + .err')) === '이름을 적어 주세요.');
   await p.fill('#account [name=name]', '문 선생님');
-  await p.fill('#account [name=school]', '서울인공지능고등학교 부설 미래교육센터');
+  await p.fill('#account [name=school]', '말랑고등학교 부설 미래교육센터');
   await p.keyboard.press('Enter');
   await wait(p, 300);
-  step('계정: 저장하면 머리의 학교 이름도 바뀜', (await txt(p, '#where')) === '서울인공지능고등학교 부설 미래교육센터' && (await txt(p, '#account-saved')) === '저장했어요');
+  step('계정: 저장하면 머리의 학교 이름도 바뀜', (await txt(p, '#where')) === '말랑고등학교 부설 미래교육센터' && (await txt(p, '#account-saved')) === '저장했어요');
   await p.click('#pw-open');
   await p.fill('#password [name=old]', 'nope');
   await p.fill('#password [name=new]', 'short');

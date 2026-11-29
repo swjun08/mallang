@@ -1,10 +1,10 @@
 // 서버·확장·화면을 한꺼번에 돌려 본다. 가짜로 바꿔 끼우는 것 없이, 내 컴퓨터에 띄운 진짜 서버
 // (./scripts/local-stack.sh up — DB·PostgREST·Edge Function, Claude만 가짜)에 선생님 브라우저와 학생 브라우저 두 개를 붙인다.
 //   node test/flow.cjs [출력 폴더]   → PASS/FAIL 줄 + 단계마다 화면 캡처
-// 흐름: 처음 설치 → 선생님 가입 → 반 만들기 → 학생이 코드로 들어옴 → 게시판 글 순화 → 작성 도우미 → 선생님이 정한 것이
+// 흐름: 처음 설치 → 선생님 가입 → 반 만들기 → 학생이 코드로 들어옴 → 선생님이 Claude 키를 넣음 → 게시판 글 순화(그 키로) →작성 도우미 → 선생님이 정한 것이
 // 학생 기기에 닿음 → 사이트 차단 → 숫자가 서버로 → 랭킹 → 학생 내보내기 → 비밀번호 바꾸기·복구 → 반 지우기 → 계정 지우기.
 // 가입하는 계정은 이 테스트가 만든 임시 계정이고, 끝에 스스로 지운다.
-const { chromium } = require('/Users/bagseojun/.npm/_npx/9833c18b2d85bc59/node_modules/playwright-core');
+const { chromium, CHROME } = require('./chrome.cjs');
 const { execFileSync } = require('child_process');
 const http = require('http');
 const path = require('path');
@@ -12,7 +12,6 @@ const os = require('os');
 const EXT = path.resolve(__dirname, '..');
 const OUT = path.resolve(process.argv[2] || path.join(os.tmpdir(), 'mallang-flow'));
 require('fs').mkdirSync(OUT, { recursive: true });
-const CHROME = '/Users/bagseojun/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 조건이 맞을 때까지 기다린다(다른 작업과 컴퓨터를 나눠 쓰니 정해 둔 시간만큼 자지 않는다). 끝까지 안 맞으면 마지막 값을 돌려준다.
 async function until(fn, ms = 10000, every = 150) {
@@ -125,7 +124,7 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     await t.click('[data-step="login"] [data-go="signup"]');
     await t.fill('#signup [name=email]', EMAIL);
     await t.fill('#signup [name=password]', 'short');
-    await t.fill('#signup [name=name]', '문서연');
+    await t.fill('#signup [name=name]', '김말랑');
     await t.fill('#signup [name=school]', SCHOOL);
     await t.click('#signup [type=submit]');
     step('가입: 짧은 비밀번호는 보내기 전에 알려 줌', (await t.textContent('#signup .err').catch(() => '')).includes('8자'));
@@ -157,9 +156,14 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     step('코드 크게 보기', (await t.textContent('#sheet-code')) === A.code && (await t.textContent('#sheet-name')) === CLASS_A);
     await shot(t, '05-code-sheet');
     await t.click('#sheet .close');
-    step('선생님 기기 저장소: 토큰은 화면이 읽는 auth에 없음', await (async () => {
-      const s = await store(t, ['auth', 'authToken']);
-      return s.auth?.role === 'teacher' && !JSON.stringify(s.auth).includes(s.authToken) && s.auth.me.classes.length === 2;
+    step('선생님 기기 저장소: 토큰은 content script도 읽는 storage에 없고 확장만 여는 IndexedDB에', await (async () => {
+      const s = await store(t, null);
+      const tok = await t.evaluate(() => new Promise((ok) => {
+        const o = indexedDB.open('mallang');
+        o.onsuccess = () => { const r = o.result.transaction('kv').objectStore('kv').get('token'); r.onsuccess = () => ok(r.result); };
+        o.onerror = () => ok(null);
+      }));
+      return /^t_/.test(tok) && !JSON.stringify(s).includes(tok) && s.auth?.role === 'teacher' && s.auth.me.classes.length === 2;
     })());
 
     // ── 2. 학생: 처음 설치 → 팝업에서 반 코드로 들어감 ─────────────────────────
@@ -195,6 +199,22 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
       await rpc('student_sync', { p_token: j.token, p_stats: null });
     }
 
+    // ── 2b. 선생님: 관리 화면에서 Claude API 키를 넣는다(가짜 키 — 가짜 Claude만 받는다) → 이 반 학생 기기의 AI 순화가 이 키로 돈다 ──
+    const FLOW_KEY = `sk-ant-api03-flow-${RUN}-0000000000000000Fw12`;
+    await t.click('#nav a[href="#settings"]');
+    await t.waitForSelector('#tab-settings:not([hidden])');
+    step('AI 연결: 키를 넣기 전에는 얻는 법과 요금 안내', (await t.textContent('#ai-state')) === '아직 연결 전이에요' && (await t.textContent('#ai-set')).includes('요금은 이 키의 계정으로 나가요'));
+    await t.fill('#ai-form [name=key]', `sk-ant-bad-flow-${RUN}-000000000000`);
+    await t.click('#ai-form [type=submit]');
+    step('AI 연결: Anthropic이 안 받는 키는 저장하지 않고 이유를 알려 줌', ((await until(() => t.textContent('#ai-form .err').catch(() => ''))) || '').includes('받지 않았어요'));
+    await t.fill('#ai-form [name=key]', FLOW_KEY);
+    await t.click('#ai-form [type=submit]');
+    step('AI 연결: 확인하고 저장하면 앞뒤 몇 글자만 보임', (await until(async () => (await t.textContent('#ai-hint')) === 'sk-ant-…Fw12')) && (await t.textContent('#ai-state')) === '연결됐어요');
+    step('AI 연결: 선생님 기기 저장소와 화면에 키 원문이 없음', !JSON.stringify(await store(t, null)).includes(FLOW_KEY.slice(7, -4)) && !(await t.content()).includes(FLOW_KEY.slice(7, -4)));
+    await shot(t, '07c-ai-key');
+    await t.click('#nav a[href="#classes"]');
+    await fake('calls', 'DELETE'); // 아래 게시판 판별이 어느 키로 갔는지 본다
+
     // ── 3. 게시판: 기다리는 동안 흐리게 + 알약 하나 → 순화·가림·그대로 ─────────────
     await fake('delay?ms=2500'); // Claude가 늦게 답하는 동안의 화면을 본다
     const p = await S.ctx.newPage();
@@ -219,6 +239,8 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     step('보통: 조롱·욕설은 바꾸고, 공격뿐인 글은 가리고, 비꼼과 멀쩡한 글은 그대로 ' + JSON.stringify(m1.map((x) => x.slice(0, 8))),
       m1[0] === 'ORIG' && m1[1] === 'HIDDEN' && m1[2].startsWith('자막 폰트가') && m1[3].startsWith('이번 영상은') && m1[4] === 'ORIG' && m1[5] === 'HIDDEN' && m1[6] === 'ORIG');
     step('본문 문단도 바뀜', (await p.textContent('#p2 .ml-text')).startsWith('영상 구성이'));
+    const keysUsed = [...new Set((await fake('calls')).filter((c) => c.items).map((c) => c.headers['x-api-key'] || String(c.headers.authorization || '').replace(/^Bearer /, '')))];
+    step(`학생 기기의 순화는 선생님이 넣은 키로 물었음 (${keysUsed.length}가지 키)`, keysUsed.length === 1 && keysUsed[0] === FLOW_KEY);
     step('흐림이 남지 않음', (await p.$$('.ml-hold')).length === 0);
     await shot(p, '09-board-after');
     step('알약은 잠깐 뒤 사라짐', await until(async () => (await p.$$('.ml-toast')).length === 0, 6000));

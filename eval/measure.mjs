@@ -1,7 +1,7 @@
 // 공개 댓글 표본에 말랑과 똑같은 판단(정규화·사전·서버와 같은 지시문의 Claude 호출)을 돌려 사람이 표시한 정답과 비교한다.
 //   MALLANG_API_KEY=sk-ant-… node eval/measure.mjs 댓글-표시.csv          → 댓글-표시.결과.csv + 숫자
 //   node eval/measure.mjs 댓글-표시.결과.csv                             → AI를 다시 부르지 않고 숫자만(뜻지킴 칸을 채운 뒤)
-// 입력 CSV 칸: 댓글 본문, 공격_최종, 의견_최종 (1/0). 표시 기준은 발표 폴더의 측정/표시-기준.md.
+// 입력 CSV 칸: 댓글 본문, 공격_최종, 의견_최종 (1/0).
 // 서버(supabase/functions/judge)를 거치지 않고 Claude에 직접 묻는다: 저장된 판정을 다시 쓰지 않고 매번 새로 재려고.
 import fs from 'node:fs';
 import '../src/dict.js';

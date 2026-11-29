@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "말랑 브라우저 테스트(test/e2e.cjs · ui.cjs · flow.cjs)가 쓰는 꾸러미. 확장 자체는 꾸러미 없이 돈다.",
+  "devDependencies": {
+    "playwright-core": "1.66.0-alpha-2026-11-18"
+  }
+}
