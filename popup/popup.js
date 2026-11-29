@@ -1,138 +1,152 @@
-const $ = (id) => document.getElementById(id);
+// 팝업. 들어오기 전엔 반 코드 넣기 하나만, 들어온 뒤엔 오늘 숫자·우리 반 점수·강도만 보여 준다.
+// 반·막을 사이트·랭킹 관리는 관리 화면(dashboard)에서 한다.
+const { $, h, num, since, send, run, wireJoin, openDash } = MallangUI;
+const LOCKED = { 1: '‘약하게’로', 2: '‘보통’으로', 3: '‘강하게’로' };
 const HINT = { 1: '욕설·혐오만 바꿔요', 2: '욕설·비하에 조롱까지 바꿔요', 3: '비꼼과 공격적인 말투까지 바꿔요' };
 const today = () => new Date().toLocaleDateString('sv');
+const small = (t) => h('small', {}, t);
+const em = (t) => h('em', {}, t);
+const br = () => h('br');
+let asking = false; // "반 나가기"를 눌러 한 번 되묻는 중
 
 async function render() {
-  const s = await chrome.storage.local.get(['enabled', 'level', 'apiKey', 'exceptions', 'stats', 'usage', 'aiStatus', 'blocklist', 'blockError']);
-  const enabled = s.enabled !== false;
-  const level = s.level || 2;
-  const st = s.stats?.day === today() ? s.stats : { softened: 0, hidden: 0, types: {} };
+  const s = await chrome.storage.local.get(null);
+  const me = s.auth?.me;
+  $('out').hidden = !!me;
+  $('in').hidden = !me;
+  // 서버가 이 기기를 로그아웃시켰으면(반에서 내보내졌거나 반이 지워졌다) 하루 동안 그 까닭을 적어 둔다
+  const fresh = s.notice && Date.now() - s.notice.at < 24 * 3600e3;
+  $('notice').hidden = !!me || !fresh;
+  $('notice').textContent = fresh ? s.notice.text : '';
+  // 학교가 반을 정해 둔 기기가 반 밖에 있을 때(코드가 틀렸거나 서버에 못 닿음): 쓸 수 없는 칸을 보여 주지 않는다
+  const locked = !!s.managed?.locked;
+  $('out').querySelector('form').hidden = $('teacher').hidden = $('teacher').nextElementSibling.hidden = locked;
+  $('out').querySelector('h1').textContent = locked ? '반에 들어가는 중이에요' : '반 코드를 넣어 주세요';
+  $('out').querySelector('.lead').textContent = locked ? '학교에서 반을 정해 둔 기기예요. 잠시 뒤에도 그대로면 선생님께 알려 주세요' : '선생님이 알려 준 여섯 글자예요';
+  if (!me) return void (!locked && document.activeElement === document.body && $('out').querySelector('input').focus());
+  const student = s.auth.role === 'student';
+  const e = MallangSettings.effective(s);
+  document.body.classList.toggle('off', !e.enabled);
 
-  document.body.classList.toggle('off', !enabled);
-  $('enabled').setAttribute('aria-checked', String(enabled));
+  $('who').textContent = student ? me.class.name : '선생님';
+  $('who').title = student ? `${me.school} ${me.class.name}` : me.school;
+  $('power').hidden = !e.canPause;
+  $('enabled').checked = e.enabled;
 
-  const hero = $('hero-text');
-  hero.replaceChildren();
-  if (!enabled) {
-    $('hero-img').src = '../assets/mallang-shy.png';
-    hero.append('지금은 쉬고 있어요', small('켜면 댓글을 다시 말랑하게 바꿔요'));
-  } else if (st.softened + st.hidden === 0) {
-    $('hero-img').src = '../assets/mallang-neutral.png';
-    hero.append('오늘은 아직', document.createElement('br'), '바꾼 댓글이 없어요', small('유튜브 댓글을 열면 말랑이 살펴봐요'));
-  } else {
-    $('hero-img').src = '../assets/mallang-happy.png';
-    const em = document.createElement('em');
-    em.textContent = `${st.softened}개`;
-    hero.append('오늘 댓글 ', em, '를', document.createElement('br'), '말랑하게 바꿨어요');
-    if (st.hidden) hero.append(small(`보기 힘든 댓글 ${st.hidden}개는 가렸어요`));
+  $('hero-img').classList.toggle('dim', student); // 꺼 두면 마스코트만 흐리게, 안내 문장은 또렷하게(선생님 숫자는 학교 전체라 그대로)
+  hero(student, e.enabled, me, s.stats);
+
+  // AI가 막 실패했을 때만 알린다(예전 실패가 며칠씩 남아 있지 않게 30분). 꺼 둔 동안은 가리는 것도 없으니 말하지 않는다.
+  const st = s.aiStatus;
+  // 오늘 쓸 양을 다 쓴 날은 그날 내내 알린다(왜 안 바뀌는지 나중에 열어 봐도 알 수 있게).
+  const quotaToday = st?.code === 'QUOTA' && MallangSettings.serverDay(st.at) === MallangSettings.serverDay();
+  $('ai').hidden = !(e.enabled && st && st.ok === false && (quotaToday || Date.now() - (st.at || 0) < 30 * 60e3));
+  // 무슨 일인지는 배경이 적어 준다(aiStatus.message): 양을 다 썼는지, 서버에 못 닿았는지, AI가 바쁜지
+  $('ai').textContent = st?.message || 'AI 연결에 문제가 있어요. 그동안은 욕설만 가려요.';
+
+  rank(student ? s.rank : null);
+  $('manage').hidden = student;
+
+  $('level-lab').textContent = student ? '순화 강도' : '내 기기 순화 강도';
+  for (const r of $('level').querySelectorAll('input')) {
+    r.checked = +r.value === e.level;
+    r.disabled = e.levelLocked;
   }
+  $('level-hint').textContent = e.levelLocked
+    ? `선생님이 ${LOCKED[e.level]} 정했어요`
+    : !student && !e.enabled ? '이 기기에서는 쉬고 있어요. 학생 기기는 그대로예요.' : HINT[e.level];
 
-  for (const b of $('level').children) b.setAttribute('aria-checked', String(+b.dataset.v === level));
-  $('level-hint').textContent = HINT[level];
-
-  const types = Object.entries(st.types).sort((a, b) => b[1] - a[1]);
-  const total = types.reduce((n, [, v]) => n + v, 0);
-  $('types-sec').hidden = !total;
-  $('types-total').textContent = `전체 ${total}`;
-  $('types').replaceChildren(...types.map(([name, n]) => {
-    const row = document.createElement('div');
-    row.className = 'bar';
-    const bar = document.createElement('i');
-    bar.style.setProperty('--w', `${Math.round((n / types[0][1]) * 100)}%`);
-    const num = document.createElement('span');
-    num.textContent = n;
-    row.append(name, bar, num);
-    return row;
-  }));
-
-  $('key-form').hidden = !!s.apiKey;
-  $('key-set').hidden = !s.apiKey;
-  $('key-label').textContent = s.apiKey ? `키 저장됨 · …${s.apiKey.slice(-4)}` : '';
-  $('key-hint').hidden = !!s.apiKey;
-  $('ai-info').hidden = !s.apiKey;
-  if (s.apiKey) renderAi(s.usage?.day === today() ? s.usage : null, s.aiStatus);
-
-  const block = s.blocklist || [];
-  if (document.activeElement !== $('block')) $('block').value = block.join('\n');
-  $('block-count').textContent = block.length ? `${block.length}개` : '';
-  $('block-error').textContent = s.blockError || '';
-  $('block-error').hidden = !s.blockError;
+  types(student && s.stats?.day === today() ? s.stats.types : {});
 
   const ex = s.exceptions?.length || 0;
   $('ex-row').hidden = !ex;
-  $('ex-clear').textContent = `${ex}개 되돌리기`;
+  $('ex-text').textContent = `문제없다고 한 글 ${num(ex)}개`;
+
+  // 학교가 한꺼번에 설치한 기기(managed.locked)에서는 학생이 반을 나갈 수 없다
+  $('leave').textContent = student ? '반 나가기' : '로그아웃';
+  $('leave').hidden = asking || (student && !!s.managed?.locked);
+  $('about').hidden = asking;
+  $('leave-ask').hidden = $('leave-btns').hidden = !asking;
 }
 
-const AI_ERROR = {
-  bad_key: '키가 맞지 않아요. 키를 지우고 다시 넣어 주세요.',
-  quota: '요청이 너무 많아요. 잠시 뒤 다시 시도해요.',
-  credit: '크레딧이 부족해요. Claude Console에서 충전해 주세요.',
-  refusal: 'Claude가 이 댓글 묶음 처리를 거절했어요. 사전으로만 가렸어요.',
-  max_tokens: '응답이 너무 길어 잘렸어요.',
-};
-
-// 일반 API 키로는 잔액을 조회할 수 없어서, 말랑이 직접 센 오늘 사용량(어림값)과 마지막 응답 상태만 보여 준다
-function renderAi(usage, status) {
-  const u = $('ai-usage');
-  u.replaceChildren();
-  if (usage?.calls) {
-    const b = document.createElement('b');
-    b.textContent = `약 $${usage.cost < 0.01 ? usage.cost.toFixed(4) : usage.cost.toFixed(2)}`;
-    u.append(`오늘 ${usage.calls}번 썼어요 · `, b);
-  } else u.append('오늘은 아직 AI를 쓰지 않았어요');
-  const st = $('ai-state');
-  st.className = status && !status.ok ? 'bad' : '';
-  st.textContent = !status
-    ? ''
-    : status.ok
-      ? `마지막 응답 ${(status.ms / 1000).toFixed(1)}초`
-      : AI_ERROR[status.code] || 'Claude에 연결하지 못했어요. 잠시 뒤 다시 시도해요.';
-  st.title = status?.detail || '';
+// 줄은 말마디가 끝나는 곳에서 직접 끊는다(210px 안에 19px 글자)
+function hero(student, on, me, stats) {
+  const st = student
+    ? (stats?.day === today() ? stats : { softened: 0, hidden: 0 })
+    : me.classes.reduce((a, c) => ({ softened: a.softened + (c.today?.softened || 0), hidden: a.hidden + (c.today?.hidden || 0) }), { softened: 0, hidden: 0 });
+  const [img, ...text] =
+    student && !on ? ['shy', '지금은 쉬고 있어요', small('브라우저를 다시 켜면 저절로 켜져요')]
+    : !student && !me.classes.length ? ['neutral', '반을 만들면', br(), '말랑이 시작돼요', small('관리 화면에서 반 코드를 받을 수 있어요')]
+    : st.softened + st.hidden === 0 ? ['neutral', '오늘은 아직', br(), '바꾼 글이 없어요', small(student ? '평소처럼 인터넷을 쓰면 말랑이 살펴봐요' : '학생들이 인터넷을 쓰면 여기에 모여요')]
+    : st.softened === 0 ? ['happy', student ? '오늘 보기 힘든 글' : '우리 학교에서 오늘', br(), student ? '' : '글 ', em(`${num(st.hidden)}개`), '를 가렸어요']
+    : ['happy', student ? '오늘 글 ' : '우리 학교 글 ', em(`${num(st.softened)}개`), '를', br(), student ? '말랑하게 바꿨어요' : '오늘 말랑하게 바꿨어요',
+      st.hidden > 0 && small(`보기 힘든 글 ${num(st.hidden)}개는 가렸어요`)];
+  $('hero-img').src = `../assets/mallang-${img}.png`;
+  $('hero-text').replaceChildren(...text.filter(Boolean));
 }
 
-function small(text) {
-  const el = document.createElement('small');
-  el.textContent = text;
-  return el;
+// 우리 반 점수와 지난달보다 얼마나 올랐는지. 등수는 3등 안일 때만 보여 준다 — 학생 화면과 교실 화면에는 낮은 등수가 나오지 않는다(선생님의 표에는 모든 반이 나온다).
+function rank(r) {
+  const el = $('rank');
+  el.hidden = !r;
+  if (!r) return;
+  const scored = r.score != null;
+  el.classList.toggle('wait', !scored);
+  el.replaceChildren(...[
+    h('span', {}, scored
+      ? [small('이번 달 우리 반 클린 점수'), em(Number(r.score).toFixed(1)), since(r.score, r.prev_score)]
+      // 함께 쓰는 친구가 몇 명 안 되면(small) 반 숫자가 곧 한 사람의 숫자라 점수를 내지 않는다
+      : [small('이번 달 우리 반'), h('b', {}, '아직 집계 중이에요'), h('i', {}, r.small
+        ? `친구 ${num(r.min_users || 5)}명이 함께 쓰면 점수가 나와요`
+        : `글 ${num(Math.max(1, r.min_seen - r.seen))}개를 더 보면 점수가 나와요`)]),
+    scored && r.place >= 1 && r.place <= 3 && h('span', { class: 'rank-place' }, `${r.place}등`),
+    h('span', { class: 'rank-go', 'aria-hidden': 'true' }, '›'),
+  ].filter(Boolean));
 }
 
-$('enabled').onclick = async () => {
-  const { enabled } = await chrome.storage.local.get('enabled');
-  await chrome.storage.local.set({ enabled: enabled === false });
-};
-$('level').onclick = (e) => {
-  const v = +e.target.closest('[data-v]')?.dataset.v;
-  if (v) chrome.storage.local.set({ level: v });
-};
-// 붙여 넣을 때 섞이기 쉬운 공백·줄바꿈·따옴표를 지우고, Claude API 키 모양인지 저장 전에 확인한다
-function checkKey(raw) {
-  const key = raw.replace(/[\s"'“”‘’]/g, '');
-  if (!key) return { error: 'Claude API 키를 붙여 넣어 주세요.' };
-  if (key.startsWith('sk-ant-oat')) return { error: 'Claude 로그인 토큰이라 쓸 수 없어요. Claude Console → API Keys에서 만든 키를 넣어 주세요.' };
-  if (key.startsWith('sk-ant-admin')) return { error: '관리자 키라 쓸 수 없어요. 일반 API 키를 넣어 주세요.' };
-  if (!/^sk-ant-[a-z]+\d*-[\w-]{20,}$/.test(key)) return { error: 'Claude API 키는 sk-ant-로 시작해요. 끝까지 복사됐는지 확인해 주세요.' };
-  return { key };
+function types(map) {
+  const list = Object.entries(map || {}).sort((a, b) => b[1] - a[1]);
+  const total = list.reduce((n, [, v]) => n + v, 0);
+  $('types-sec').hidden = !total;
+  $('types-total').textContent = `전체 ${num(total)}`;
+  // 많은 순서로 셋만 그린다(크롬 팝업은 600px까지만 자란다). 전체 수는 그대로 적는다.
+  $('types').replaceChildren(...list.slice(0, 3).map(([name, n]) => {
+    const bar = h('i');
+    bar.style.setProperty('--w', `${Math.round((n / list[0][1]) * 100)}%`);
+    return h('div', { class: 'bar' }, name, bar, h('span', {}, num(n)));
+  }));
 }
 
-$('key-form').onsubmit = (e) => {
-  e.preventDefault();
-  const { key, error } = checkKey($('key').value);
-  $('key-error').textContent = error || '';
-  $('key-error').hidden = !error;
-  if (!key) return;
-  chrome.storage.local.set({ apiKey: key });
-  chrome.storage.local.remove('aiStatus'); // 이전 키의 실패 기록은 지운다
-  $('key').value = '';
-};
-$('key').oninput = () => ($('key-error').hidden = true);
-$('key-clear').onclick = () => chrome.storage.local.remove(['apiKey', 'aiStatus']);
-$('block-form').onsubmit = (e) => {
-  e.preventDefault();
-  const list = [...new Set($('block').value.split('\n').map((l) => l.trim()).filter(Boolean))];
-  chrome.storage.local.set({ blocklist: list });
-  $('block').blur();
-};
+$('enabled').onchange = (e) => chrome.storage.local.set({ enabled: e.target.checked });
+$('level').onchange = (e) => chrome.storage.local.set({ level: +e.target.value });
 $('ex-clear').onclick = () => chrome.storage.local.set({ exceptions: [] });
+$('rank').onclick = () => openDash('#rank');
+$('manage').onclick = () => openDash();
+$('teacher').onclick = () => openDash('#teacher'); // 선생님 로그인 단계로 바로
+for (const b of document.querySelectorAll('[data-about]')) b.onclick = () => openDash('#about');
 
+// 나가기·로그아웃이 끝나면 저장소의 auth가 비면서 첫 화면으로 돌아간다. 안 되면 이유를 그 자리에 적는다.
+const leave = (btn) => run(btn, async () => {
+  const res = await send({ type: 'mallang:auth', op: 'logout' });
+  asking = false;
+  await render();
+  if (!res.ok) $('leave').textContent = res.message;
+});
+$('leave').onclick = async (e) => {
+  const { auth } = await chrome.storage.local.get('auth');
+  if (auth?.role !== 'student') return leave(e.target);
+  asking = true;
+  await render();
+  $('leave-no').focus();
+};
+$('leave-no').onclick = async () => {
+  asking = false;
+  await render();
+  $('leave').focus();
+};
+$('leave-yes').onclick = (e) => leave(e.target);
+
+wireJoin($('out').querySelector('form'), render);
 chrome.storage.onChanged.addListener(render);
 render();
+send({ type: 'mallang:sync' }); // 열 때마다 점수·정책을 새로 받는다(받으면 저장소가 바뀌면서 다시 그려진다)

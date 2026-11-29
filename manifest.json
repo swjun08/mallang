@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "말랑 - 댓글을 말랑하게",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "111",
-  "description": "블로그·뉴스·커뮤니티·유튜브 등 모든 사이트 글의 공격적인 표현만 걷어내 보여 줘요. 원문은 언제든 다시 볼 수 있어요.",
-  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "description": "학교에서 보는 인터넷 글의 욕설과 비꼬는 말을 부드럽게 바꿔 보여 줘요. 막아 둔 사이트는 열리지 않고, 원문은 언제든 다시 볼 수 있어요.",
+  "permissions": ["storage", "alarms", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
+  "storage": { "managed_schema": "managed_schema.json" },
   "background": { "service_worker": "src/background.js" },
   "action": {
     "default_title": "말랑",
@@ -17,10 +18,10 @@
     {
       "matches": ["http://*/*", "https://*/*"],
       "all_frames": true,
-      "exclude_matches": ["*://mail.google.com/*", "*://accounts.google.com/*", "*://docs.google.com/*", "*://drive.google.com/*", "*://classroom.google.com/*", "*://*.mail.naver.com/*", "*://nid.naver.com/*", "*://pay.naver.com/*", "*://mail.daum.net/*", "*://logins.daum.net/*", "*://accounts.kakao.com/*", "*://outlook.live.com/*", "*://outlook.office.com/*", "*://outlook.office365.com/*", "*://login.microsoftonline.com/*", "*://*.go.kr/*", "*://*.kbstar.com/*", "*://*.shinhan.com/*", "*://*.wooribank.com/*", "*://*.kebhana.com/*", "*://*.ibk.co.kr/*", "*://*.nonghyup.com/*", "*://*.kakaobank.com/*", "*://*.toss.im/*"],
-      "js": ["src/dict.js", "src/filter.js", "src/content.js", "src/coach.js"],
+      "exclude_matches": ["*://mail.google.com/*", "*://accounts.google.com/*", "*://docs.google.com/*", "*://drive.google.com/*", "*://classroom.google.com/*", "*://chat.google.com/*", "*://messages.google.com/*", "*://meet.google.com/*", "*://pay.google.com/*", "*://*.mail.naver.com/*", "*://nid.naver.com/*", "*://pay.naver.com/*", "*://note.naver.com/*", "*://talk.naver.com/*", "*://talk.cafe.naver.com/*", "*://*.worksmobile.com/*", "*://mail.daum.net/*", "*://*.mail.nate.com/*", "*://mail3.nate.com/*", "*://logins.daum.net/*", "*://mail.kakao.com/*", "*://accounts.kakao.com/*", "*://center-pf.kakao.com/*", "*://*.kakaopay.com/*", "*://outlook.live.com/*", "*://outlook.office.com/*", "*://outlook.office365.com/*", "*://login.microsoftonline.com/*", "*://login.live.com/*", "*://teams.microsoft.com/*", "*://teams.live.com/*", "*://teams.cloud.microsoft/*", "*://onedrive.live.com/*", "*://*.sharepoint.com/*", "*://*.officeapps.live.com/*", "*://web.whatsapp.com/*", "*://web.telegram.org/*", "*://*.messenger.com/*", "*://*.discord.com/*", "*://app.slack.com/*", "*://chatgpt.com/*", "*://claude.ai/*", "*://gemini.google.com/*", "*://*.notion.so/*", "*://*.riroschool.kr/*", "*://*.go.kr/*", "*://*.gov.kr/*", "*://mail.korea.kr/*", "*://*.kbstar.com/*", "*://*.shinhan.com/*", "*://*.wooribank.com/*", "*://*.kebhana.com/*", "*://*.ibk.co.kr/*", "*://*.nonghyup.com/*", "*://*.kakaobank.com/*", "*://*.toss.im/*", "*://*.tossbank.com/*", "*://*.kbanknow.com/*", "*://*.standardchartered.co.kr/*", "*://*.citibank.co.kr/*", "*://*.suhyup-bank.com/*", "*://*.kdb.co.kr/*", "*://*.busanbank.co.kr/*", "*://*.knbank.co.kr/*", "*://*.imbank.co.kr/*", "*://*.dgb.co.kr/*", "*://*.kjbank.com/*", "*://*.jbbank.co.kr/*", "*://*.e-jejubank.com/*", "*://*.kfcc.co.kr/*", "*://*.cu.co.kr/*", "*://*.shinhancard.com/*", "*://*.kbcard.com/*", "*://*.samsungcard.com/*", "*://*.hyundaicard.com/*", "*://*.lottecard.co.kr/*", "*://*.bccard.com/*", "*://*.hanacard.co.kr/*", "*://*.wooricard.com/*", "*://*.payco.com/*", "*://*.tosspayments.com/*", "*://*.paypal.com/*", "*://*.inicis.com/*", "*://*.kcp.co.kr/*", "*://*.nicepay.co.kr/*"],
+      "js": ["src/dict.js", "src/filter.js", "src/settings.js", "src/content.js", "src/coach.js"],
       "css": ["src/content.css"],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ],
   "web_accessible_resources": [

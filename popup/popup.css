@@ -1,92 +1,67 @@
-@font-face {
-  font-family: 'Pretendard Variable';
-  src: url('../fonts/PretendardVariable.woff2') format('woff2');
-  font-weight: 100 900;
-}
-:root {
-  --ink: #14171f;
-  --ink-on: #ffffff;
-  --muted: #6b7280;
-  --faint: #9ca3af;
-  --line: #e5e7eb;
-  --sub: #f3f4f6;
-  --bg: #ffffff;
-  --mint: #177a59;
-  --mint-bar: #7fcfab;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #f2f4f7;
-    --ink-on: #14171f;
-    --muted: #9aa1ad;
-    --faint: #6b7280;
-    --line: #2e323a;
-    --sub: #262930;
-    --bg: #1c1e23;
-    --mint: #7fd6b0;
-    --mint-bar: #4fb48b;
-  }
-}
-* {
-  box-sizing: border-box;
-}
-[hidden] {
-  display: none !important;
-}
+/* 팝업(340px). 색·버튼·입력칸은 ui.css. */
 body {
   width: 340px;
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font: 13px/1.5 'Pretendard Variable', -apple-system, 'Apple SD Gothic Neo', sans-serif;
-  letter-spacing: -0.01em;
-  -webkit-font-smoothing: antialiased;
 }
-button,
-input {
-  font: inherit;
-  letter-spacing: inherit;
-  color: inherit;
+
+/* 반에 들어오기 전: 할 일 하나를 가운데에. 양옆 29px이면 반 코드 여섯 칸(282px)이 딱 맞는다. */
+#out {
+  padding: 26px 29px 20px;
+  text-align: center;
 }
-:focus-visible {
-  outline: 2px solid #2298ff;
-  outline-offset: 2px;
+.face {
+  display: block;
+  width: 76px;
+  margin: 0 auto 10px;
 }
+#out h1 {
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.lead {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.join {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.join .err {
+  margin-top: -2px;
+}
+.join .btn {
+  margin-top: 4px;
+}
+.fine {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.foot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+/* 들어온 뒤 */
 .top {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 14px 16px 0;
 }
 .top b {
+  flex: none;
   font-size: 15px;
 }
-.tg {
-  position: relative;
-  width: 36px;
-  height: 22px;
+.top .switch {
   margin-left: auto;
-  border: 0;
-  border-radius: 999px;
-  background: var(--line);
-  cursor: pointer;
-}
-.tg::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 160ms;
-}
-.tg[aria-checked='true'] {
-  background: var(--ink);
-}
-.tg[aria-checked='true']::after {
-  transform: translateX(14px);
-  background: var(--ink-on);
 }
 .hero {
   display: flex;
@@ -99,7 +74,6 @@ input {
   flex: none;
 }
 .hero p {
-  margin: 0;
   font-size: 19px;
   line-height: 1.4;
   font-weight: 650;
@@ -117,10 +91,90 @@ input {
   color: var(--muted);
   letter-spacing: -0.01em;
 }
-.off .hero,
-.off .sec:not(.always) {
+/* 꺼 두면 이 기기 이야기인 칸만 흐리게 */
+.off .dim {
   opacity: 0.45;
 }
+.note {
+  margin: -6px 16px 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--sub);
+  color: var(--bad);
+  font-size: 12.5px;
+}
+
+/* 우리 반 순위(학생). 누르면 랭킹 화면이 열린다. */
+.rank {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: end;
+  column-gap: 10px;
+  width: calc(100% - 32px);
+  margin: 0 16px 16px;
+  padding: 11px 10px 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sub);
+  text-align: left;
+}
+.rank:hover {
+  filter: brightness(0.97);
+}
+.rank small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rank b,
+.rank em {
+  font-size: 21px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.rank i {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+.rank i.up {
+  color: var(--mint);
+}
+.rank em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+/* 3등 안일 때만 붙는 등수 */
+.rank-place {
+  align-self: center;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--mint-bg);
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 700;
+}
+.rank-go {
+  align-self: center;
+  color: var(--faint);
+  font-size: 18px;
+}
+.rank.wait b {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.rank.wait i {
+  display: block;
+  margin: 1px 0 0;
+}
+#manage {
+  width: calc(100% - 32px);
+  margin: 0 16px 16px;
+}
+
 .sec {
   padding: 14px 16px;
   border-top: 1px solid var(--line);
@@ -132,32 +186,9 @@ input {
   color: var(--muted);
   font-size: 12px;
 }
-.seg {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--sub);
-}
-.seg button {
-  padding: 6px 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font-weight: 600;
-  cursor: pointer;
-}
-.seg button[aria-checked='true'] {
-  background: var(--ink);
-  color: var(--ink-on);
-}
-.hint.bad {
-  color: #d93036;
-}
 .hint {
   margin: 8px 2px 0;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12px;
 }
 .bar {
@@ -187,85 +218,30 @@ input {
   text-align: right;
   color: var(--muted);
 }
-.key {
+.row {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
-}
-.key input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg);
-}
-.key-set {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
-}
-.ai-info {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--sub);
-  font-size: 12.5px;
-}
-.ai-info p {
-  margin: 0 0 2px;
-}
-.ai-info b {
-  font-weight: 650;
-}
-.ai-info .bad {
-  color: #d93036;
-}
-.ai-info a {
-  display: inline-block;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  text-decoration: none;
-}
-.ai-info a:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
-.btn {
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--sub);
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn.ink {
-  background: var(--ink);
-  color: var(--ink-on);
-}
-.link {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 16px;
+  min-height: 50px;
+  padding: 0 16px;
   border-top: 1px solid var(--line);
 }
-#block-form {
+.row-end {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
   gap: 6px;
 }
-#block {
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
-  color: inherit;
-  font: 12.5px/1.6 ui-monospace, monospace;
-  resize: vertical;
+.row .quiet {
+  font-size: 12.5px;
+}
+
+/* 크롬 팝업은 600px까지만 자란다. 넘치면 팝업 전체가 아니라 '오늘 바꾼 이유'만 안에서 넘긴다. */
+#in {
+  display: flex;
+  flex-direction: column;
+  max-height: 600px;
+}
+#types-sec {
+  min-height: 0;
+  overflow-y: auto;
 }

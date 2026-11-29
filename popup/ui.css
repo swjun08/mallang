@@ -1,0 +1,358 @@
+/* 팝업과 관리 화면이 같이 쓰는 바탕: 색·글꼴·버튼·입력칸. 이편한자막 디자인 규칙을 따른다.
+   글자와 버튼은 잉크 한 색, 색은 민트 하나만 — 민트는 "말랑이 손댔다"와 좋은 소식에만 쓴다. */
+@font-face {
+  font-family: 'Pretendard Variable';
+  src: url('../fonts/PretendardVariable.woff2') format('woff2');
+  font-weight: 100 900;
+}
+:root {
+  color-scheme: light dark; /* 스크롤바·자동 완성 칸도 기기 밝기를 따라가게 */
+  --ink: #14171f;
+  --ink-on: #ffffff;
+  --muted: #667080; /* 연회색 칸(--sub) 위 작은 글자도 4.5:1이 넘게 */
+  --faint: #9ca3af;
+  --line: #e5e7eb;
+  --track: #d5d8de;
+  --sub: #f3f4f6;
+  --bg: #ffffff;
+  --page: #f7f7f5;
+  --mint: #177a59;
+  --mint-bar: #7fcfab;
+  --mint-bg: #e3f4ec;
+  --bad: #cf2a30;
+  --focus: #2298ff;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f2f4f7;
+    --ink-on: #14171f;
+    --muted: #9aa1ad;
+    --faint: #6b7280;
+    --line: #2e323a;
+    --track: #3d424c;
+    --sub: #262930;
+    --bg: #1c1e23;
+    --page: #131417;
+    --mint: #7fd6b0;
+    --mint-bar: #4fb48b;
+    --mint-bg: rgba(127, 214, 176, 0.14);
+    --bad: #ff7a7e;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.5 'Pretendard Variable', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  /* 한글은 낱말 가운데서 끊기지 않게, 주소처럼 긴 글자는 넘치지 않게 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 버튼: 할 일은 잉크(.ink) 하나, 나머지는 연회색 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sub);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.btn.ink {
+  background: var(--ink);
+  color: var(--ink-on);
+}
+.btn.bad {
+  background: var(--bad);
+  color: var(--ink-on); /* 어두운 화면의 연한 빨강 위에서는 흰 글자가 안 읽힌다 */
+}
+.btn.big {
+  height: 44px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+.btn.wide {
+  width: 100%;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.btn:not(:disabled):hover {
+  filter: brightness(0.96);
+}
+.btn.ink:not(:disabled):hover {
+  filter: none;
+  opacity: 0.88;
+}
+.btn.ink:disabled {
+  background: var(--sub);
+  color: var(--faint);
+  opacity: 1;
+}
+/* 보내는 중(ui.js run): 다시 눌러도 안 나가고, 눌렸다는 게 보이게 */
+button[data-busy],
+form[data-busy] [type='submit'] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.quiet {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.quiet:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* 입력칸 */
+.field {
+  display: block;
+  text-align: left;
+}
+.field > span {
+  display: block;
+  margin: 0 2px 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.in {
+  display: block;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 15px;
+}
+textarea.in {
+  height: auto;
+  padding: 10px 14px;
+  font: 13px/1.7 var(--mono);
+  letter-spacing: 0;
+  resize: vertical;
+}
+/* 자리 글자가 그 칸의 이름을 겸하는 곳이 있어서(별명이나 번호) 읽을 수 있는 짙기로 */
+.in::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.in:focus {
+  outline: 0;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.in[aria-invalid='true'] {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 1px var(--bad);
+}
+.err,
+.help {
+  display: block;
+  margin: 6px 2px 0;
+  color: var(--bad);
+  font-size: 12.5px;
+  text-align: left;
+}
+.help {
+  color: var(--muted);
+}
+.err + .help {
+  display: none; /* 틀린 이유를 적는 동안에는 도움말을 잠깐 내린다 */
+}
+.up {
+  color: var(--mint);
+}
+
+/* 반 코드 여섯 칸. 칸은 그림이고 글자는 그 위에 놓인 입력칸 하나라, 붙여 넣기·지우기·화면 낭독이 그대로 된다.
+   글자 폭(1ch)이 같은 글꼴에 자간을 줘서 한 글자가 한 칸 가운데에 온다. */
+.code {
+  --cw: 42px;
+  --cg: 6px;
+  --ch: 50px;
+  position: relative;
+  display: flex;
+  gap: var(--cg);
+  width: calc(var(--cw) * 6 + var(--cg) * 5);
+  height: var(--ch);
+  margin: 0 auto;
+  /* hidden이면 커서를 따라 칸째로 옆으로 밀린다. clip은 밀리지 않는다. */
+  overflow: clip;
+}
+.code i {
+  flex: none;
+  width: var(--cw);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.code input {
+  position: absolute;
+  inset: 0 auto 0 0;
+  /* 여섯째 글자 뒤에 커서가 설 자리까지 넓혀야 글자가 옆으로 밀리지 않는다 */
+  width: calc(100% + var(--cw) + var(--cg));
+  padding: 0 0 0 calc(var(--cw) / 2 - 0.5ch);
+  border: 0;
+  background: none;
+  outline: 0;
+  font: 600 22px / var(--ch) var(--mono);
+  letter-spacing: calc(var(--cw) + var(--cg) - 1ch);
+  text-transform: uppercase;
+}
+.code:focus-within i.on {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.code.bad i {
+  border-color: var(--bad);
+}
+.mono {
+  font-family: var(--mono);
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+/* 스위치와 고르기 칸은 진짜 checkbox·radio를 그림으로 덮은 것이라 키보드가 그대로 된다 */
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 22px;
+}
+.switch input,
+.seg input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.switch i {
+  width: 100%;
+  border-radius: 999px;
+  background: var(--track);
+  transition: background 160ms;
+}
+.switch i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 160ms;
+}
+.switch input:checked + i {
+  background: var(--ink);
+}
+.switch input:checked + i::after {
+  transform: translateX(14px);
+  background: var(--ink-on);
+}
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--sub);
+}
+.seg label {
+  position: relative;
+}
+.seg span {
+  display: block;
+  padding: 6px 4px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+.seg input:checked + span {
+  background: var(--ink);
+  color: var(--ink-on);
+}
+.seg input:disabled {
+  cursor: default;
+}
+.seg input:disabled:not(:checked) + span {
+  opacity: 0.45;
+}
+.switch input:focus-visible + i,
+.seg input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--sub);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* 왜 첫 화면으로 돌아왔는지 한 줄(반에서 내보내졌거나 로그인이 풀렸을 때) */
+.word {
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--sub);
+  font-size: 12.5px;
+}

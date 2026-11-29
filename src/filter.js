@@ -36,19 +36,70 @@
   function dict() {
     if (compiled) return compiled;
     const src = globalThis.MALLANG_DICT || { words: [], allow: [] };
-    compiled = {
-      words: src.words.map(([w, type]) => ({ key: normalize(w), type })).filter((w) => w.key),
-      allow: src.allow.map(normalize).filter(Boolean),
-    };
+    // 사전에 띄어 적은 말("미친 놈")은 그 자리에서 띄어 써도 같은 말이다(gaps: 띄어 써도 되는 자리)
+    const keyed = (list = []) => list.map(([w, type]) => {
+      const gaps = new Set();
+      let at = 0;
+      for (const part of w.split(/\s+/)) gaps.add((at += normalize(part).length));
+      return { key: normalize(w), type, gaps };
+    }).filter((w) => w.key);
+    compiled = { words: keyed(src.words), starts: keyed(src.starts), allow: src.allow.map(normalize).filter(Boolean) };
     return compiled;
   }
 
+  // 글을 띄어쓰기 단위의 낱말로 나눈다. 한 글자씩 띄어 쓴 것("시 발", "ㅅ ㅣ ㅂ ㅏ ㄹ", "개 새 끼")은 먼저 한 낱말로 붙인다.
+  // one: 한 글자짜리(또는 그렇게 붙인) 낱말 — 띄어 쓴 욕일 수 있다는 표시
+  function words(text) {
+    const out = [];
+    let run = '';
+    const flush = () => {
+      if (run) out.push({ s: normalize(run), one: true });
+      run = '';
+    };
+    for (const raw of String(text).split(/\s+/)) {
+      const s = normalize(raw);
+      if (!s) continue; // 기호·이모지뿐인 토막
+      if (s.length === 1) run += raw;
+      else { flush(); out.push({ s, one: false }); }
+    }
+    flush();
+    return out;
+  }
+
   // → { hit, type, words } (words는 정규화된 사전 표현)
+  // 뉴스·공지·교과 글까지 읽으니, 두 낱말이 맞닿아 우연히 생긴 글자열을 욕으로 보면 안 된다
+  // ("다시 발표", "즉시 발송", "개새 끼니", "한 녀석"). 그래서 낱말 사이를 넘는 맞춤은 이럴 때만 인정한다:
+  //   두 글자 말(시발·병신)      한 글자씩 띄어 쓴 것만("시 발") — words()가 이미 붙여 놓았다
+  //   세 글자 말(개새끼)        맞닿은 낱말 중 하나가 한 글자일 때("개 새끼야")
+  //   네 글자 넘는 말           언제나("엄마 없냐" — 우연히 생기기 어렵다)
+  //   사전에 띄어 적은 말       그 자리에서는 언제나("미친 놈아")
   function check(text) {
     const d = dict();
-    let s = normalize(text);
-    for (const a of d.allow) s = s.split(a).join('');
-    const found = d.words.filter((w) => s.includes(w.key));
+    const ws = words(text);
+    const all = ws.map((w) => w.s).join('');
+    const edge = new Map(); // 낱말이 끝나는 자리 → 양쪽 중 하나가 한 글자 낱말인지
+    let at = 0;
+    ws.forEach((w, i) => {
+      at += w.s.length;
+      if (i < ws.length - 1) edge.set(at, w.one || ws[i + 1].one);
+    });
+    // 사전 단어를 품고 있지만 욕이 아닌 말(allow)이 차지한 자리는 맞춰 보지 않는다
+    const safe = new Uint8Array(all.length);
+    for (const a of d.allow) for (let i = all.indexOf(a); i >= 0; i = all.indexOf(a, i + 1)) safe.fill(1, i, i + a.length);
+    const has = ({ key, gaps }) => {
+      for (let i = all.indexOf(key); i >= 0; i = all.indexOf(key, i + 1)) {
+        let ok = true;
+        for (let p = i; p < i + key.length && ok; p++) {
+          if (safe[p]) ok = false;
+          else if (p > i && edge.has(p)) ok = gaps.has(p - i) || key.length >= 4 || (key.length === 3 && edge.get(p));
+        }
+        if (ok) return true;
+      }
+      return false;
+    };
+    const found = d.words.filter(has);
+    // 낱말 첫머리에서만 보는 말("고아냐")은 낱말마다 따로 맞춰 본다
+    found.push(...d.starts.filter((w) => ws.some((x) => x.s.startsWith(w.key))));
     return { hit: found.length > 0, type: found[0]?.type || null, words: found.map((w) => w.key) };
   }
 
@@ -59,5 +110,37 @@
     return (h >>> 0).toString(36);
   }
 
-  globalThis.MallangFilter = { normalize, check, fingerprint };
+  // 판정 기억의 열쇠: 글자 그대로의 지문과 길이(공백만 하나로 본다). fingerprint와 달리 이모지·숫자·기호가 다르면 다른 글이다 —
+  // "잘했네 👍"의 판정을 "잘했네 🤮"에 쓰면 안 된다.
+  function exact(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
+    return `${(h >>> 0).toString(36)}:${t.length}`;
+  }
+
+  // 일반 사이트에서 AI에 물어볼 만한 글인지: 사람이 남에게 쓴 듯한 짧은 글(댓글·게시글)만 그렇다.
+  // 기사 본문·제목·메뉴·표까지 보내면 읽는 글이 전부 밖으로 나가고 양도 감당이 안 된다 — 그런 글은 사전으로만 본다.
+  // 짧고(200자 안), 말투에 표가 나야 한다: ㅋㅋ·ㅠㅠ·초성체, ??·!!, 너·니가·님 같은 부르는 말,
+  // 문장 끝의 반말투(~냐 ~듯 ~잖아 / ~임 ~함 ~음 ~노 ~네), 또는 남을 깎아내릴 때 자주 쓰는 낱말(dict.js의 suspect).
+  const CUE = /[ㅋㅎㅠㅜ]|[ㄱ-ㅎ]{2}|[?!]{2}|;;/;
+  const YOU = /(^|[\s"'“‘(\[])(너|니|넌|널|네가|니가|너네|너희|니들|님)(은|는|이|가|도|를|의|만|나|랑|들|아|한테|같은|같이|처럼|보다|때문에)?(?=[\s?!.,~"'”’)\]]|$)/;
+  const END = /(냐|듯|잖아|거든|던데|는데|거임|뭐임)(?=[?!.~ㅋㅎㅠ]|\s*$)/; // 문장 끝에서만("죽은 듯 조용했다"는 아니다)
+  const END3 = /(^|\s)([가-힣]{2,})(임|함|음|노|네)(?=[?!.~ㅋㅎㅠ]|\s*$)/g; // 세 글자 넘는 낱말만("게임", "동네", "없음"은 아니다)
+  const NOUN = /(게임|타임|라임|레임|책임|모임|보관함|편지함|사서함|우편함|사물함|수거함|포함|피아노|카지노|케이노|아테네|걸음|웃음|울음|마음|믿음|얼음|다음|처음|모음|소음|발음|녹음|묶음|죽음|젊음|졸음|물음|이음|맺음)$/; // 끝 글자만 같은 이름씨
+  function personal(text) {
+    const t = String(text);
+    if (t.length > 200) return false;
+    if (CUE.test(t) || YOU.test(t) || END.test(t)) return true;
+    for (const m of t.matchAll(END3)) if (!NOUN.test(m[2] + m[3])) return true;
+    // 의심 낱말은 낱말 안에서만 찾는다(붙여 놓고 찾으면 "8년 아닌"의 '년아', "놈 아닌"의 '놈아'처럼 기사 제목이 우연히 걸린다)
+    const toks = t.split(/\s+/).map(normalize);
+    return (globalThis.MALLANG_DICT?.suspect || []).some((w) => toks.some((k) => k.includes(w)));
+  }
+
+  // 숫자가 글자보다 많은 줄(날짜·시각·조회수)인지. 값이 화면마다 달라 저장된 판정에도 안 걸리니 일반 사이트에서는 AI에 묻지 않는다.
+  // 글자 수가 아니라 비율로 본다: "아 18 진짜", "님 2찍임?"처럼 숫자가 뜻을 가진 짧은 글은 그대로 간다.
+  const numeric = (text) => (String(text).match(/\d/g) || []).length > (String(text).match(/[가-힣ㄱ-ㅣa-z]/gi) || []).length;
+
+  globalThis.MallangFilter = { normalize, check, fingerprint, exact, personal, numeric };
 })();

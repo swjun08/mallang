@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>말랑</title>
+<link rel="icon" href="../icons/icon-32.png">
+<link rel="stylesheet" href="../popup/ui.css">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+
+<!-- 들어오기 전(처음 설치했을 때도 이 화면): 카드 하나에서 단계만 바뀐다 -->
+<main id="gate" class="gate" hidden>
+  <div class="card">
+    <p class="word" id="notice" role="status" hidden></p>
+    <section data-step="choose">
+      <img class="face" src="../assets/mallang-happy.png" alt="">
+      <h1>말랑</h1>
+      <p class="lead">학교에서 보는 글을 말랑하게 바꿔 줘요</p>
+      <div class="stack">
+        <button type="button" class="btn ink big wide" data-go="student">학생이에요</button>
+        <button type="button" class="btn big wide" data-go="login">선생님이에요</button>
+      </div>
+      <p class="links"><a class="quiet" href="#about">말랑이 보는 것과 남기는 것</a></p>
+    </section>
+
+    <section data-step="student" hidden>
+      <button type="button" class="back" data-go="choose" aria-label="처음으로">‹</button>
+      <h1>반 코드를 넣어 주세요</h1>
+      <p class="lead">선생님이 알려 준 여섯 글자예요</p>
+      <form class="stack" id="join">
+        <div class="code"><i></i><i></i><i></i><i></i><i></i><i></i><input name="code" aria-label="반 코드 여섯 글자" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+        <label class="field"><input class="in" name="name" aria-label="별명이나 번호" placeholder="별명이나 번호" autocomplete="off" maxlength="20"><small class="help">실명이 아니어도 돼요</small></label>
+        <button type="submit" class="btn ink big wide">들어가기</button>
+      </form>
+    </section>
+
+    <section data-step="joined" hidden>
+      <img class="face" src="../assets/mallang-happy.png" alt="">
+      <h1>준비 끝이에요</h1>
+      <p class="lead">이제 평소처럼 인터넷을 쓰면 돼요.<br>주소창 옆 말랑 아이콘을 누르면 오늘 바꾼 글이 몇 개인지 보여요.</p>
+      <div class="stack"><button type="button" class="btn ink big wide" id="see-rank">우리 반 점수 보기</button></div>
+    </section>
+
+    <section data-step="login" hidden>
+      <button type="button" class="back" data-go="choose" aria-label="처음으로">‹</button>
+      <h1>선생님 로그인</h1>
+      <form class="stack" id="login">
+        <label class="field"><span>이메일</span><input class="in" name="email" type="email" autocomplete="username"></label>
+        <label class="field"><span>비밀번호</span><input class="in" name="password" type="password" autocomplete="current-password"></label>
+        <button type="submit" class="btn ink big wide">로그인</button>
+      </form>
+      <p class="links"><button type="button" class="quiet" data-go="signup">처음이에요</button><span aria-hidden="true">·</span><button type="button" class="quiet" data-go="reset">비밀번호를 잊었어요</button></p>
+    </section>
+
+    <section data-step="signup" hidden>
+      <button type="button" class="back" data-go="login" aria-label="로그인으로">‹</button>
+      <h1>선생님 가입</h1>
+      <p class="lead">반을 만들고 코드를 나눠 주는 계정이에요.<br>랭킹과 설정은 이 계정에서 만든 반끼리 묶여요.<br>학교가 함께 쓰려면 계정 하나에 모든 반을 만들어 주세요.</p>
+      <form class="stack" id="signup">
+        <label class="field"><span>이메일</span><input class="in" name="email" type="email" autocomplete="username"></label>
+        <label class="field"><span>비밀번호</span><input class="in" name="password" type="password" autocomplete="new-password" placeholder="8자 이상"></label>
+        <label class="field"><span>이름</span><input class="in" name="name" autocomplete="name" maxlength="20"></label>
+        <label class="field"><span>학교 이름</span><input class="in" name="school" autocomplete="organization" maxlength="40"></label>
+        <button type="submit" class="btn ink big wide">가입하기</button>
+      </form>
+    </section>
+
+    <section data-step="reset" hidden>
+      <button type="button" class="back" data-go="login" aria-label="로그인으로">‹</button>
+      <h1>비밀번호 다시 정하기</h1>
+      <p class="lead">적어 둔 복구 코드가 필요해요.<br>코드가 없으면 다시 정할 수 없어요.</p>
+      <form class="stack" id="reset">
+        <label class="field"><span>이메일</span><input class="in" name="email" type="email" autocomplete="username"></label>
+        <label class="field"><span>복구 코드</span><input class="in" name="recovery" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span>새 비밀번호</span><input class="in" name="password" type="password" autocomplete="new-password" placeholder="8자 이상"></label>
+        <button type="submit" class="btn ink big wide">비밀번호 바꾸기</button>
+      </form>
+    </section>
+
+    <section data-step="recovery" hidden>
+      <h1 id="recovery-title">복구 코드를 적어 두세요</h1>
+      <p class="lead"><span id="recovery-why">비밀번호를 잊으면 이 코드로만 되찾을 수 있어요.</span><br>지금 한 번만 보여 드려요.</p>
+      <div class="recovery"><span class="mono" id="recovery"></span><button type="button" class="btn copy" id="recovery-copy">복사</button></div>
+      <div class="stack"><button type="button" class="btn ink big wide" id="recovery-ok">적어 뒀어요</button></div>
+    </section>
+  </div>
+</main>
+
+<!-- 들어온 뒤: 선생님은 반·랭킹·설정, 학생은 랭킹만 -->
+<div id="app" hidden>
+  <header class="bar">
+    <a class="brand" href="#"><img src="../icons/icon-128.png" alt=""><b>말랑</b></a>
+    <span class="where" id="where"></span>
+    <nav id="nav" aria-label="관리 화면">
+      <a href="#classes">반</a>
+      <a href="#rank">랭킹</a>
+      <a href="#settings">설정</a>
+    </nav>
+  </header>
+
+  <main class="view">
+    <section id="tab-classes" hidden>
+      <div class="empty" id="classes-empty" hidden>
+        <img class="face" src="../assets/mallang-neutral.png" alt="">
+        <h1>첫 반을 만들어 볼까요?</h1>
+        <p class="lead">반을 만들면 학생에게 알려 줄 코드가 나와요</p>
+        <form class="line" id="first-class" data-err="end">
+          <input class="in" name="name" aria-label="반 이름" placeholder="예: 1학년 3반" maxlength="30">
+          <button type="submit" class="btn ink big">반 만들기</button>
+        </form>
+      </div>
+      <div id="classes-some" hidden>
+        <h1>반</h1>
+        <p class="lead">학생에게 반 코드를 알려 주면 돼요</p>
+        <div id="classes"></div>
+        <form class="line add" id="more-class" data-err="end">
+          <input class="in" name="name" aria-label="반 이름" placeholder="반 이름 (예: 1학년 4반)" maxlength="30">
+          <button type="submit" class="btn big">반 추가</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="tab-rank" hidden>
+      <div class="head">
+        <div>
+          <h1>랭킹</h1>
+          <p class="lead">클린 점수는 학생들이 본 글 가운데 공격 없는 글의 비율이에요. 학생이 쓴 글의 점수가 아니에요.</p>
+        </div>
+        <div class="head-side">
+          <div class="month">
+            <button type="button" class="btn round" id="older" aria-label="이전 달">‹</button>
+            <b id="month" aria-live="polite"></b>
+            <button type="button" class="btn round" id="newer" aria-label="다음 달">›</button>
+          </div>
+          <button type="button" class="btn" id="show-open">크게 보기</button>
+        </div>
+      </div>
+      <div id="rank-body"></div>
+    </section>
+
+    <section id="tab-settings" hidden>
+      <h1>설정</h1>
+      <p class="lead">이 계정에서 만든 모든 반에 똑같이 적용돼요</p>
+
+      <form class="set" id="block-form">
+        <h2>막을 사이트<small id="block-count"></small></h2>
+        <p>한 줄에 하나씩 적어요. *는 아무 글자예요.<br>학생 기기에서만 막아요(선생님 기기에서는 그대로 열려요). 저장하면 쓰는 중인 기기에는 1분쯤, 쉬던 기기에는 몇 분 안에 닿고, 학생이 말랑 아이콘을 누르면 바로 닿아요.</p>
+        <textarea class="in" id="block" rows="6" spellcheck="false" aria-label="막을 사이트, 한 줄에 하나" placeholder="example.com&#10;*.example.com&#10;*casino*"></textarea>
+        <div class="set-foot">
+          <small class="err" id="block-bad" role="alert" hidden></small>
+          <span class="saved" id="block-saved" role="status"></span>
+          <button type="submit" class="btn ink" id="block-save">저장</button>
+        </div>
+      </form>
+
+      <div class="set">
+        <h2 id="lock-title">순화 강도</h2>
+        <p id="lock-hint"></p>
+        <div class="seg" id="lock" role="radiogroup" aria-labelledby="lock-title">
+          <label><input type="radio" name="lock" value=""><span>학생이 고르기</span></label>
+          <label><input type="radio" name="lock" value="1"><span>약하게</span></label>
+          <label><input type="radio" name="lock" value="2"><span>보통</span></label>
+          <label><input type="radio" name="lock" value="3"><span>강하게</span></label>
+        </div>
+        <small class="err" id="lock-bad" role="alert" hidden></small>
+      </div>
+
+      <div class="set toggle">
+        <div>
+          <h2 id="pause-title">학생이 말랑을 끌 수 있게</h2>
+          <p>꺼 두면 학생 팝업에서 끄는 스위치가 사라져요. 반에서 나가거나 확장을 지우는 것까지 막으려면 학교 관리 정책으로 설치해 주세요.</p>
+          <small class="err" id="pause-bad" role="alert" hidden></small>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="pause" aria-labelledby="pause-title"><i></i></label>
+      </div>
+
+      <div class="set toggle">
+        <div>
+          <h2 id="hours-title">학교 시간에만 세기</h2>
+          <p>평일 8시~17시에 본 것만 랭킹에 넣어요. 순화와 차단은 늘 켜져 있어요.</p>
+          <small class="err" id="hours-bad" role="alert" hidden></small>
+        </div>
+        <label class="switch"><input type="checkbox" role="switch" id="hours" aria-labelledby="hours-title"><i></i></label>
+      </div>
+
+      <div class="set">
+        <h2>계정<small id="email"></small></h2>
+        <form id="account">
+          <div class="pair">
+            <label class="field"><span>이름</span><input class="in" name="name" autocomplete="name" maxlength="20"></label>
+            <label class="field"><span>학교 이름</span><input class="in" name="school" autocomplete="organization" maxlength="40"></label>
+          </div>
+          <div class="set-foot">
+            <button type="button" class="btn" id="pw-open">비밀번호 바꾸기</button>
+            <button type="button" class="btn" id="logout">로그아웃</button>
+            <span class="saved" id="account-saved" role="status"></span>
+            <button type="submit" class="btn ink" id="account-save">저장</button>
+          </div>
+        </form>
+        <p class="set-quiet"><button type="button" class="quiet" id="del-open">계정 지우기</button></p>
+        <form id="password" class="pw" hidden>
+          <div class="pair">
+            <label class="field"><span>지금 비밀번호</span><input class="in" name="old" type="password" autocomplete="current-password"></label>
+            <label class="field"><span>새 비밀번호</span><input class="in" name="new" type="password" autocomplete="new-password" placeholder="8자 이상"></label>
+          </div>
+          <div class="set-foot">
+            <button type="button" class="btn right" id="pw-cancel">취소</button>
+            <button type="submit" class="btn ink">비밀번호 바꾸기</button>
+          </div>
+        </form>
+        <form id="delete" class="pw" hidden>
+          <p>계정을 지우면 반과 학생, 지금까지의 기록이 모두 지워지고 되돌릴 수 없어요.</p>
+          <label class="field"><span>지금 비밀번호</span><input class="in" name="password" type="password" autocomplete="current-password"></label>
+          <div class="set-foot">
+            <button type="button" class="btn right" id="del-cancel">취소</button>
+            <button type="submit" class="btn bad">계정 지우기</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <footer class="foot"><a class="quiet" href="#about">말랑이 보는 것과 남기는 것</a></footer>
+  </main>
+</div>
+
+<!-- 말랑이 보는 것과 남기는 것: 들어오기 전에도, 팝업에서도 바로 열 수 있다 -->
+<main id="about" class="gate" hidden>
+  <div class="card wide">
+    <button type="button" class="back" id="about-back" aria-label="돌아가기">‹</button>
+    <h1>말랑이 보는 것과 남기는 것</h1>
+    <dl class="facts">
+      <div><dt>보는 것</dt><dd>화면에 보이거나 곧 보일 글, 그리고 댓글 칸에 쓰다 멈춘 글(500자까지)을 읽어요.<br>주요 메일·은행·관공서·문서 도구와 웹 메신저, 쪽지·대화 화면은 아예 읽지 않아요.</dd></div>
+      <div><dt>보내는 것</dt><dd>욕설은 어느 글에서나 기기 안에서 바로 가려요. AI에는 댓글 자리의 글, 욕설이 든 글, 댓글·게시글처럼 사람이 쓴 짧은 글만 보내요(말랑 서버를 거쳐 Anthropic의 Claude가 읽어요).<br>기사 본문이나 메뉴처럼 그렇지 않은 글과, 비밀번호 칸이 있는 화면의 글은 기기 밖으로 나가지 않아요.<br>말랑 서버에는 반을 확인하는 열쇠(토큰)가 함께 가지만 누가 보냈는지는 적지 않고, Claude에는 글만 가요. 어느 사이트인지는 어디에도 보내지 않아요.</dd></div>
+      <div><dt>남기는 것</dt><dd>서버에는 반별 하루 숫자, 반에 들어올 때 적은 별명·들어온 날·마지막으로 쓴 날, 선생님 계정(이메일·이름·학교)을 남겨요. 지나치게 쓰는 걸 막으려고 기기마다 오늘 센 숫자의 합계도 둬요(어떤 글이었는지는 없어요).<br>판정 결과(공격적인 부분과 바꾼 문장)는 30일까지만 쓰고 그 뒤에 지워요. 글 전체, 누가 무엇을 봤는지, 어느 사이트였는지는 남기지 않아요. 학생이 쓰는 중인 글은 서버에 저장하지 않아요.</dd></div>
+      <div><dt>선생님이 보는 것</dt><dd>선생님은 반 숫자와 반에 들어온 기기 목록(별명, 들어온 날, 마지막으로 쓴 날)을 봐요.<br>누가 무엇을 봤는지, 무엇을 썼는지는 볼 수 없어요.</dd></div>
+    </dl>
+    <p class="facts-more">글 속에 적힌 이름까지 지우지는 못해요(그래서 위 목록의 화면은 아예 읽지 않아요).<br>로그인이나 반 코드를 여러 번 틀리는 걸 막으려고 접속 주소와 틀린 횟수를 잠시 남겨요.<br>Anthropic은 API로 받은 글을 기본적으로 모델 학습에 쓰지 않고 30일 안에 지워요. 정책 위반으로 표시된 글은 더 오래 보관될 수 있어요.</p>
+  </div>
+</main>
+
+<!-- 교실 화면에 띄우는 반 코드 -->
+<dialog id="sheet" class="full" aria-label="반 코드 크게 보기">
+  <button type="button" class="btn close">닫기</button>
+  <div class="sheet">
+    <p class="sheet-name"><span id="sheet-name"></span> 코드</p>
+    <p class="sheet-code mono" id="sheet-code"></p>
+    <ol class="steps">
+      <li>주소창 옆 말랑 아이콘을 눌러요<small>안 보이면 퍼즐 조각 모양을 누르면 나와요</small></li>
+      <li>반 코드와 별명을 넣어요<small>별명 대신 번호도 돼요</small></li>
+      <li>들어가기를 누르면 끝이에요</li>
+    </ol>
+  </div>
+</dialog>
+
+<!-- 교실 화면에 띄우는 랭킹: 학교 점수, 1~3등, 가장 많이 좋아진 반만 -->
+<dialog id="show" class="full show" aria-labelledby="show-title">
+  <button type="button" class="btn close">닫기</button>
+  <div class="show-wrap" id="show-body"></div>
+</dialog>
+
+<script src="../src/block.js"></script>
+<script src="../popup/ui.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

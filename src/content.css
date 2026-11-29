@@ -12,7 +12,7 @@
   --ml-font: 'Mallang Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   --ml-ink: #14171f;
   --ml-ink-on: #ffffff;
-  --ml-muted: #6b7280;
+  --ml-muted: #667080; /* 팝업·관리 화면(popup/ui.css)과 같은 값 */
   --ml-line: #e5e7eb;
   --ml-sub: #f3f4f6;
   --ml-bg: #ffffff;
@@ -20,7 +20,7 @@
   --ml-mint-bg: #e3f4ec;
   --ml-mint-line: #bfe6d4;
   --ml-mint-sug: #0f5c43;
-  --ml-danger: #e5484d;
+  --ml-danger: #cf2a30;
   --ml-float: 0 1px 2px rgba(20, 23, 31, 0.06), 0 16px 40px -12px rgba(20, 23, 31, 0.22), 0 0 0 1px var(--ml-line);
 }
 html[dark],
@@ -35,13 +35,19 @@ html.__fb-dark-mode {
   --ml-mint-bg: rgba(127, 214, 176, 0.14);
   --ml-mint-line: rgba(127, 214, 176, 0.35);
   --ml-mint-sug: #b5ead2;
+  --ml-danger: #ff7a7e;
   --ml-float: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--ml-line);
 }
 
-:is(.ml-block, .ml-chip, .ml-status, .ml-coach) {
+:is(.ml-block, .ml-chip, .ml-status, .ml-coach, .ml-toast) {
   font-family: var(--ml-font);
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
+}
+/* 한글은 낱말 가운데서 끊기지 않게, 띄어쓰기 없는 긴 원문·주소는 넘치지 않게(popup/ui.css와 같은 규칙) */
+:is(.ml-card, .ml-coach, .ml-status) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 :is(.ml-block, .ml-chip, .ml-coach) button:focus-visible,
 .ml-chip:focus-visible {
@@ -49,21 +55,25 @@ html.__fb-dark-mode {
   outline-offset: 2px;
 }
 
-/* 판별 기다리는 동안 원문을 흐리게(사전에 걸린 건 아예 가림) */
-ytd-comment-view-model.ml-hold #expander {
-  opacity: 0.3;
-  transition: opacity 200ms;
+/* 답을 기다리는 댓글은 줄마다 표시를 달지 않고 흐리게만 둔다(사전에 걸린 건 아예 가린다).
+   유튜브는 #expander, 인스타그램과 줄 단위로 감싼 글은 [data-ml-body], 감싸지 않은 문단은 그 문단 자체. */
+ytd-comment-view-model.ml-hold #expander,
+[data-ml-c].ml-hold > [data-ml-body],
+[data-ml-c].ml-hold:not(:has(> [data-ml-body])) {
+  filter: blur(5px);
+  opacity: 0.6;
+  user-select: none;
 }
 ytd-comment-view-model.ml-replaced #expander {
   display: none !important;
 }
-/* 인스타그램(content.js tagInstagram이 붙인 표시) */
-[data-ml-c].ml-hold > [data-ml-body] {
-  opacity: 0.3;
-  transition: opacity 200ms;
-}
 [data-ml-c].ml-replaced > [data-ml-body] {
   display: none !important;
+}
+/* 화면을 건드릴 수 있게 되기 전(content.js early): 사전에 걸리는 글자만 DOM을 바꾸지 않고 지워 둔다 */
+::highlight(ml-early) {
+  color: transparent;
+  background-color: rgba(107, 114, 128, 0.28);
 }
 [data-ml-c] .ml-text {
   font: inherit; /* 순화문은 인스타그램 본문처럼 */
@@ -158,13 +168,8 @@ ytd-comment-view-model.ml-replaced #expander {
   width: 16px;
   height: 16px;
 }
-.ml-chip--busy {
-  background: var(--ml-sub);
-  color: var(--ml-muted);
-  cursor: default;
-}
-.ml-chip--busy img,
-.ml-status--busy img {
+.ml-status--busy img,
+.ml-toast--busy img {
   animation: ml-breathe 1.2s ease-in-out infinite;
 }
 @keyframes ml-breathe {
@@ -327,6 +332,39 @@ ytd-comment-view-model.ml-replaced #expander {
   font-weight: 600;
 }
 
+/* 인스타그램·일반 사이트의 알림 알약: 화면 오른쪽 아래 하나. 눌리지 않아서 페이지 버튼을 가로막지 않는다. */
+.ml-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 40px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 5px 14px 5px 6px;
+  border-radius: 999px;
+  background: var(--ml-bg);
+  box-shadow: var(--ml-float);
+  color: var(--ml-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ml-rise 200ms ease-out;
+}
+.ml-toast img {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+@keyframes ml-rise {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
 /* 답글 코치 */
 .ml-coach {
   display: flex;
@@ -410,13 +448,26 @@ ytd-comment-view-model.ml-replaced #expander {
   font-size: 11.5px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  ytd-comment-view-model.ml-hold #expander,
-  [data-ml-c].ml-hold > [data-ml-body] {
-    transition: none;
+/* 일반 사이트: 댓글 입력칸 바로 아래 */
+.ml-coach--web {
+  margin: 8px 0;
+}
+
+/* 터치 화면: 보이는 크기는 그대로 두고 눌리는 범위만 32px 이상으로 넓힌다(원문을 여는 칩, '보기', '그대로 쓰기') */
+@media (any-pointer: coarse) {
+  .ml-chip, .ml-pill button, .ml-btn { position: relative; }
+  .ml-chip::after, .ml-pill button::after, .ml-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px 0;
   }
-  .ml-chip--busy img,
+  .ml-btn::after { inset: -3px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
   .ml-status--busy img,
+  .ml-toast,
+  .ml-toast--busy img,
   .ml-coach--nudge .ml-coach-bubble {
     animation: none;
   }
