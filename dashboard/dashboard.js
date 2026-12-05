@@ -1,6 +1,6 @@
 // 관리 화면이자 첫 화면. 들어오기 전엔 카드 하나(학생·선생님 → 들어가기·로그인·가입),
 // 선생님은 반·랭킹·설정, 학생은 랭킹만 본다. 서버에는 배경(서비스 워커)을 거쳐서만 묻는다.
-const { $, h, num, diff, signed, since, send, run, wire, wireJoin, clear } = MallangUI;
+const { $, h, num, diff, signed, since, praise, send, run, wire, wireJoin, clear } = MallangUI;
 const api = (fn, args) => send({ type: 'mallang:api', fn, args });
 const auth = (op, args) => send({ type: 'mallang:auth', op, ...args });
 
@@ -362,6 +362,7 @@ function podium(top) {
     h('img', { src: `../assets/mallang-${POSE[r.place]}.png`, alt: '' }),
     h('b', { title: r.name }, r.name),
     h('em', {}, score(r.score), h('small', {}, '점')),
+    praise(r.reason) && h('p', { class: 'praise' }, praise(r.reason)),
     h('span', { class: 'step' }, `${r.place}등`))));
 }
 
@@ -374,7 +375,9 @@ function table(b) {
       h('td', {}, h('div', { class: 'who' },
         h('b', { title: r.name }, r.name),
         r.mine && h('span', { class: 'chip' }, '우리 반'),
-        r.class_id === b.improved && h('span', { class: 'chip' }, '가장 많이 좋아진 반'))),
+        r.class_id === b.improved && h('span', { class: 'chip' }, '가장 많이 좋아진 반')),
+        // 이번 달 가장 잘한 점(점수가 난 반만 서버가 준다)
+        praise(r.reason) && h('p', { class: 'praise' }, praise(r.reason))),
       // 함께 쓴 학생이 몇 명 안 되는 반(r.small)은 숫자가 오지 않는다. 0으로 적지 않고 몇 명부터 나오는지 적는다.
       h('td', { class: 'n' }, r.small ? h('span', { class: 'dim' }, `학생 ${num(b.min_users || 5)}명부터`) : r.score == null ? h('span', { class: 'dim' }, '집계 중') : score(r.score)),
       h('td', { class: 'n' }, d == null ? h('span', { class: 'dim' }, '–') : h('i', { class: d > 0 ? 'up' : 'dim' }, signed(d))),

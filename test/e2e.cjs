@@ -21,11 +21,11 @@ const teacherMe = () => ({ role: 'teacher', email: 't@school.kr', name: '김말�
 
 // 순화문은 제품 규칙을 그대로 따른다: 공격만 빼고, 칭찬·사과·새 사실을 보태지 않는다(이 화면들이 소개 자료에 쓰인다)
 const MOCK = [
-  ['뇌가 없나', { severity: 2, type: '조롱', evidence: '뇌가 없나 ㅋㅋ', keep: true, rewrite: '영상 구성이 많이 아쉬웠어요.' }],
+  ['뇌가 없나', { severity: 2, type: '조롱', evidence: '뇌가 없나 ㅋㅋ', keep: true, rewrite: '영상이 많이 아쉬웠어요.' }],
   ['ㅈ같', { severity: 3, type: '욕설', evidence: 'ㅈ같네', keep: true, rewrite: '자막 폰트가 영상이랑 잘 안 어울리는 것 같아요.' }],
   ['꺼져', { severity: 3, type: '욕설', evidence: '꺼져', keep: false, rewrite: '' }],
   ['접는 게', { severity: 1, type: '비꼼', evidence: '유튜브 접는 게 낫겠다', keep: true, rewrite: '이 정도면 영상이 많이 아쉬워요.' }],
-  ['생각이 없는', { severity: 2, type: '조롱', evidence: '생각이 없는 듯', keep: true, rewrite: '이번 영상은 구성이 좀 아쉬웠어요.' }],
+  ['생각이 없는', { severity: 2, type: '조롱', evidence: '생각이 없는 듯', keep: true, rewrite: '이번 영상은 좀 아쉬웠어요.' }],
 ];
 // force: 진짜 사이트 단계에서는 아는 문장이 없으니, 묶음마다 앞의 세 글을 조롱으로 판정해 화면을 확인한다
 function fakeJudge(text, force) {
@@ -68,13 +68,13 @@ h3{margin:0;font-size:14px} time,button{color:#737373;font-size:12px;background:
 
 // 일반 사이트(블로그·뉴스·커뮤니티) 구조: 블록만 있는 문단, <br>로 줄을 나눈 본문, 블록이 섞인 댓글 줄(댓글 자리), 메뉴, 댓글 입력칸
 const webPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
-body{margin:0;padding:24px 40px;font:16px/1.7 -apple-system,'Apple SD Gothic Neo',sans-serif;width:640px} nav a{margin-right:12px} .img{height:60px;background:#eee;margin:8px 0} li{margin:8px 0} textarea{display:block;width:100%;height:60px}
+body{margin:0;padding:24px 40px;font:16px/1.7 -apple-system,'Apple SD Gothic Neo',sans-serif;width:640px} nav a{margin-right:12px} .img{height:60px;background:#eee;margin:8px 0} li{margin:8px 0} textarea{display:block;width:100%;height:60px} .u_cbox_delete_contents{display:none}
 </style></head><body><nav><a href="#">홈</a><a href="#">뉴스 모아보기</a></nav>
 <article><h1>오늘 본 편집 영상 후기</h1>
 <p>편집 따라 하려고 왔다가 영상 자체가 재밌어서 끝까지 봤네요</p>
 <p>뇌가 없나 ㅋㅋ 이걸 영상이라고 올림?</p>
 <div id="body">첫 줄은 평범한 문장입니다<br>꺼져 진짜 다시는 올리지 마<br><div class="img"></div>자막 폰트 진짜 ㅈ같네 영상이랑 하나도 안 어울림</div></article>
-<h2>댓글</h2><ul class="comment-list"><li><b>익명</b> <span>이걸 영상이라고 올린 거면 진짜 생각이 없는 듯</span><div>답글 · 신고</div></li></ul>
+<h2>댓글</h2><ul class="comment-list"><li><b>익명</b> <span>이걸 영상이라고 올린 거면 진짜 생각이 없는 듯</span><span class="u_cbox_delete_contents">내가 차단한 이용자의 댓글입니다.</span><div>답글 · 신고</div></li></ul>
 <form onsubmit="return false"><textarea aria-label="댓글"></textarea><button type="submit">게시</button></form></body></html>`;
 
 // 문단 나누기가 망가뜨리면 안 되는 구조와, 작성 도우미가 읽으면 안 되는 입력칸
@@ -102,6 +102,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   let judgeFail = null; // [HTTP 상태, 코드]를 넣으면 judge가 그렇게 실패한다
   let judgeQuota = false; // 켜면 "한도가 찼지만 아는 글은 답한다": 뇌가 없나만 답하고 나머지는 null, quota: true
   let judgeNoKey = ''; // 까닭(bad_key·no_credit)을 넣으면 "선생님 키로는 못 물었지만 저장된 판정은 준다": 뇌가 없나만 답하고 no_key
+  let judgeSlow = 0; // ms를 넣으면 judge가 그만큼 늦게 답한다
   const drafts = []; // draft: true로 온 글(작성 도우미)
   const sentKeys = new Set(); // 판별 요청 본문에 든 칸 이름
   const sentTexts = [];
@@ -116,7 +117,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
     Object.keys(body).forEach((k) => sentKeys.add(k));
     const { texts, draft } = body;
     (draft ? drafts : sentTexts).push(...texts);
-    await sleep(1500); // 실제처럼 늦게 — 기다리는 동안의 모습을 확인하려고
+    await sleep(judgeSlow || 1500); // 실제처럼 늦게 — 기다리는 동안의 모습을 확인하려고
     if (judgeQuota) return route.fulfill({ json: { results: texts.map((t) => (t.includes('뇌가 없나') ? fakeJudge(t) : null)), quota: true } });
     if (judgeNoKey) return route.fulfill({ json: { results: texts.map((t) => (t.includes('뇌가 없나') ? fakeJudge(t) : null)), no_key: true, detail: judgeNoKey } });
     await route.fulfill({ json: { results: texts.map((t, i) => fakeJudge(t, real && i < 3)) } });
@@ -237,7 +238,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   // 들어오기 전에 열려 있던 화면도 사전만으로 처리했던 글을 AI로 다시 본다
   await sleep(2500);
   const again = await modes();
-  step('들어오면 열려 있던 화면도 다시 봄 ' + JSON.stringify(again.map((m) => m.slice(0, 6))), again[1].startsWith('영상 구성이') && again[3] === 'HIDDEN');
+  step('들어오면 열려 있던 화면도 다시 봄 ' + JSON.stringify(again.map((m) => m.slice(0, 6))), again[1].startsWith('영상이 많이') && again[3] === 'HIDDEN');
   await forget();
   calls = 0;
 
@@ -256,7 +257,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   const m1 = await modes();
   step('바꾼 글마다 원문으로 가는 단추가 있음', await wayBack());
   step('보통: 조롱·욕설 순화, 꺼져는 가림, 비꼼은 그대로 ' + JSON.stringify(m1),
-    m1[0] === 'ORIG' && m1[1].startsWith('영상 구성이') && m1[2].startsWith('자막 폰트') && m1[3] === 'HIDDEN' && m1[4] === 'ORIG' && m1[5] === 'ORIG');
+    m1[0] === 'ORIG' && m1[1].startsWith('영상이 많이') && m1[2].startsWith('자막 폰트') && m1[3] === 'HIDDEN' && m1[4] === 'ORIG' && m1[5] === 'ORIG');
   step('묶음 요청 1번 (' + calls + ')', calls === 1);
   await p.screenshot({ path: `${OUT}/2a-after.png`, fullPage: true });
   step('머리 상태 줄', (await p.textContent('.ml-status').catch(() => '')).includes('3개'));
@@ -310,7 +311,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   // 줄바꿈이 든 댓글도 번호가 안 섞인다(JSON으로 보냄)
   await p.evaluate(() => { document.querySelector('ytd-comment-view-model:nth-of-type(6) #content-text span').textContent = '첫 줄은 평범\n뇌가 없나 ㅋㅋ 이걸 영상이라고'; });
   await sleep(2500);
-  step('줄바꿈 댓글 순화', ((await p.textContent('ytd-comment-view-model:nth-of-type(6) .ml-text').catch(() => '')) || '').startsWith('영상 구성이'));
+  step('줄바꿈 댓글 순화', ((await p.textContent('ytd-comment-view-model:nth-of-type(6) .ml-text').catch(() => '')) || '').startsWith('영상이 많이'));
   // 사전에 걸린 글은 AI가 괜찮다고(또는 아무 답도 안) 해도 가린 채 둔다 — AI가 틀리거나 빠뜨려도 욕은 보이지 않는다
   await p.evaluate(() => { document.querySelector('ytd-comment-view-model:nth-of-type(1) #content-text span').textContent = 'ㅅㅂ 오늘 날씨 왜 이래'; });
   await sleep(2500);
@@ -321,7 +322,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   step('그 카드는 사전이 가렸다고 말하고, 문제없는 글이에요로 풀 수 있음', (await p.textContent('ytd-comment-view-model:nth-of-type(1) .ml-why span')) === '욕설 사전에 있는 말이 들어 있어서 가렸어요.' && !!(await p.$('ytd-comment-view-model:nth-of-type(1) [data-ml="ok"]')));
   await p.click('ytd-comment-view-model:nth-of-type(1) [data-ml="hide"]');
 
-  // 7) 작성 도우미: 올리는 걸 막지 않는다 — 한 번 멈추고, "그대로 쓰기" 한 번이면 그 자리에서 올라간다
+  // 7) 작성 도우미: 하고 싶은 말이 남은 글은 올리는 걸 막지 않는다 — 한 번 멈추고, "그대로 쓰기" 한 번이면 그 자리에서 올라간다
   await p.evaluate(() => { let n = 0; document.querySelector('#submit-button').addEventListener('click', () => n++); window.__posted = () => n; });
   const postedYt = () => p.evaluate(() => window.__posted());
   await p.click('#contenteditable-root');
@@ -356,10 +357,43 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await p.click('.ml-gate');
   await p.screenshot({ path: `${OUT}/3-coach.png`, clip: { x: 0, y: 0, width: 1000, height: 420 } });
   await p.click('.ml-coach [data-c="use"]');
-  step('바꾸기 → 입력창 교체', (await p.textContent('#contenteditable-root')).includes('구성이 좀 아쉬웠어요'));
+  step('바꾸기 → 입력창 교체', (await p.textContent('#contenteditable-root')).includes('이번 영상은 좀 아쉬웠어요'));
   step('바꾸기 → 댓글 버튼 돌아옴(올리지는 않음)', (await p.isVisible('#submit-button')) && !(await p.$('.ml-gate')) && (await postedYt()) === 2);
   await sleep(3500); // 바꾼 문장을 한 번 더 보는 요청이 끝날 때까지
   step('쓰는 중인 글은 draft로 보냄 ' + JSON.stringify(drafts.length), drafts.length >= 3 && drafts.some((t) => t.includes('생각이 없는')) && !sentTexts.some((t) => t.includes('왜 이렇게 만듦')));
+
+  // 7-2) 공격을 빼면 남는 말이 없는 글은 올리지 못한다: 그대로 쓰기가 없고, 가린 버튼·Ctrl+Enter로도 안 올라간다. 고치면 풀린다.
+  const BLOCK = '욕설만 있는 댓글은 올릴 수 없어요. 하고 싶은 말을 다시 써 주세요.';
+  const coachMsg = () => p.textContent('.ml-coach-msg').catch(() => '');
+  await p.click('#contenteditable-root');
+  await p.keyboard.press('ControlOrMeta+A');
+  await p.keyboard.type('꺼져 진짜 다시는 올리지 마');
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  step('유튜브: 공격뿐인 글은 올릴 수 없다고 알리고 그대로 쓰기가 없음 ' + JSON.stringify(await coachMsg()),
+    (await coachMsg()) === BLOCK && !(await p.$('.ml-coach [data-c]')) && (await p.isVisible('.ml-gate')) && !(await p.isVisible('#submit-button')));
+  await p.click('.ml-gate');
+  await p.click('#contenteditable-root');
+  await p.keyboard.press('Control+Enter');
+  await sleep(300);
+  step('유튜브: 막힌 글은 가린 버튼·Ctrl+Enter로도 안 올라감', (await postedYt()) === 2 && (await p.isVisible('.ml-coach--block.ml-coach--nudge')) && (await coachMsg()) === BLOCK);
+  await p.screenshot({ path: `${OUT}/3b-coach-block.png`, clip: { x: 0, y: 0, width: 1000, height: 420 } });
+  await p.keyboard.press('ControlOrMeta+A');
+  await p.keyboard.type('다음 영상도 기다릴게요');
+  await p.waitForSelector('.ml-coach', { state: 'detached', timeout: 8000 }).catch(() => {});
+  step('유튜브: 고쳐 쓰면 풀려서 댓글 버튼이 돌아옴', (await p.isVisible('#submit-button')) && !(await p.$('.ml-gate')) && (await postedYt()) === 2);
+  // 판정 전에 바로 올려도 그 자리에서 보고 막는다
+  await p.keyboard.press('ControlOrMeta+A');
+  await p.keyboard.type('꺼져 좀');
+  await p.keyboard.press('Control+Enter');
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  step('유튜브: 판정 전에 Ctrl+Enter해도 공격뿐인 글은 막힘', (await postedYt()) === 2 && (await p.isVisible('.ml-coach--block')));
+  // 막힌 글을 고친 뒤 다시 보기 전에 말랑 버튼을 눌러도: 바로 보고, 막을 글이 아니면 그대로 올라간다
+  await p.click('#contenteditable-root');
+  await p.keyboard.press('ControlOrMeta+A');
+  await p.keyboard.type('영상 잘 봤어요 고마워요');
+  await p.click('.ml-gate', { timeout: 2000 }).catch(() => {});
+  await p.waitForFunction(() => window.__posted() === 3, null, { timeout: 8000 }).catch(() => {});
+  step('유튜브: 고친 글은 다시 보기 전에 눌러도 판정 뒤 그대로 올라감', (await postedYt()) === 3 && !(await p.$('.ml-gate')) && !(await p.$('.ml-coach')));
 
   await p.goto('https://www.youtube.com/mallang-test?bare');
   await sleep(2500);
@@ -379,7 +413,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   const igModes = await p.evaluate(() => [...document.querySelectorAll('[data-ml-c]')].map((el) =>
     el.querySelector('.ml-text')?.textContent || (el.querySelector('.ml-hidden') ? 'HIDDEN' : 'ORIG')));
   step('인스타그램: 조롱·욕설 순화, 꺼져는 가림 ' + JSON.stringify(igModes),
-    igModes.length === 6 && igModes[1].startsWith('영상 구성이') && igModes[2].startsWith('자막 폰트') && igModes[3] === 'HIDDEN' && igModes[0] === 'ORIG');
+    igModes.length === 6 && igModes[1].startsWith('영상이 많이') && igModes[2].startsWith('자막 폰트') && igModes[3] === 'HIDDEN' && igModes[0] === 'ORIG');
   step('인스타그램: 바꾼 글마다 원문으로 가는 단추가 있음', await wayBack());
   await p.click('[data-ml-c] .ml-chip', { timeout: 3000 }).catch(() => {});
   step('인스타그램: 칩 → 원문 카드', ((await p.textContent('.ml-orig').catch(() => '')) || '').includes('뇌가 없나'));
@@ -410,12 +444,21 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await p.keyboard.type('이걸 릴스라고 올린 거면 진짜 생각이 없는 듯');
   await sleep(3500);
   await p.click('.ml-coach--ig [data-c="use"]');
-  step('인스타그램 코치: 바꾸기 → 입력창 교체', (await p.inputValue('textarea')).includes('구성이 좀 아쉬웠어요'));
+  step('인스타그램 코치: 바꾸기 → 입력창 교체', (await p.inputValue('textarea')).includes('이번 영상은 좀 아쉬웠어요'));
   step('인스타그램 코치: 바꾸기 → 게시 버튼 돌아옴', (await p.isVisible('form button:text-is("게시")')) && !(await p.$('.ml-gate')));
   const igBefore = await postedIg();
   await p.press('textarea', 'Enter');
   step('인스타그램 코치: 바꾼 뒤에는 Enter가 막히지 않음', (await postedIg()) === igBefore + 1);
   await sleep(3500);
+  // 공격뿐인 글: 판정 전에 바로 Enter를 쳐도, 막힌 뒤 다시 쳐도 올라가지 않는다
+  await p.fill('textarea', '꺼져 진짜');
+  await p.press('textarea', 'Enter');
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  await p.press('textarea', 'Enter');
+  step('인스타그램: 공격뿐인 글은 Enter로 안 올라가고 그대로 쓰기가 없음', (await postedIg()) === igBefore + 1 && (await coachMsg()) === BLOCK && !(await p.$('.ml-coach [data-c]')) && (await p.isVisible('.ml-gate')));
+  await p.screenshot({ path: `${OUT}/8b-instagram-block.png`, fullPage: true });
+  await p.fill('textarea', '');
+  await p.waitForSelector('.ml-coach', { state: 'detached', timeout: 8000 }).catch(() => {});
 
   // 9) 일반 사이트: 문단·줄 단위로 순화, 멀쩡한 글은 건드리지 않고, 메뉴 글자는 서버로 안 보낸다
   await forget();
@@ -444,7 +487,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
     el.querySelector('.ml-text')?.textContent.replace('말랑', '') || (el.querySelector('.ml-hidden') ? 'HIDDEN' : el.querySelector('[data-ml-body]') ? 'WRAPPED' : 'ORIG')));
   const web = await webModes();
   step('일반 사이트: 문단·줄·댓글 순화, 꺼져 줄은 가림 ' + JSON.stringify(web),
-    ['ORIG', 'ORIG', '영상 구성이', 'WRAPPED', 'HIDDEN', '자막 폰트', 'ORIG', '이번 영상은', 'ORIG'].every((w, i) => web[i]?.startsWith(w)) && web.length === 9);
+    ['ORIG', 'ORIG', '영상이 많이', 'WRAPPED', 'HIDDEN', '자막 폰트', 'ORIG', '이번 영상은', 'ORIG'].every((w, i) => web[i]?.startsWith(w)) && web.length === 9);
   step('일반 사이트: 메뉴 글자는 안 보냄 ' + JSON.stringify(sentTexts), sentTexts.length > 0 && !sentTexts.some((t) => /^(홈|뉴스 모아보기|댓글|게시)$/.test(t)));
   // AI에는 댓글 자리의 글, 사전에 걸린 글, 말투가 댓글 같은 짧은 글만 간다. 제목과 평범한 본문은 기기 밖으로 나가지 않는다.
   step('같은 글은 한 번만 보냄', new Set(sentTexts).size === sentTexts.length);
@@ -456,6 +499,11 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await p.screenshot({ path: `${OUT}/9-web.png`, fullPage: true });
   await sleep(3000);
   step('일반 사이트: 알약은 잠깐 뒤 사라짐', (await p.$$('.ml-toast')).length === 0);
+  // 사이트가 숨겨 둔 글(네이버 댓글 속 display:none인 "내가 차단한 이용자의 댓글입니다.")은 읽지 않는다: 원문 카드에 붙지 않고 AI로도 안 간다
+  await p.click('.comment-list .ml-chip');
+  const unseen = { orig: await p.textContent('.comment-list .ml-orig').catch(() => ''), sent: sentTexts.filter((t) => t.includes('차단한 이용자')).length };
+  await p.click('.comment-list .ml-chip'); // 카드를 닫아 둔다
+  step('일반 사이트: 숨은 글은 원문에 붙지 않고 AI로도 안 감 ' + JSON.stringify(unseen), unseen.orig.endsWith('생각이 없는 듯') && unseen.sent === 0);
   const before9 = calls;
   await p.reload();
   await sleep(2500);
@@ -470,6 +518,52 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await p.waitForSelector('.ml-coach', { state: 'detached', timeout: 8000 }).catch(() => {});
   await sleep(1500); // 스스로 고쳤다는 숫자가 배경에 닿을 때까지
   step('일반 사이트 코치: 스스로 고치면 사라짐', !(await p.$('.ml-coach')));
+
+  // 9-1) 공격뿐인 댓글은 일반 사이트에서도 올리지 못한다: 그 form의 게시 버튼을 가리고 제출을 막는다. 고치거나 지우면 풀린다.
+  await p.evaluate(() => { let n = 0; document.querySelector('form').addEventListener('submit', () => n++); window.__sent = () => n; });
+  const sentWeb = () => p.evaluate(() => window.__sent());
+  await p.fill('form textarea', '꺼져 진짜');
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  step('일반 사이트: 공격뿐인 글은 올릴 수 없다고 알리고 그대로 쓰기가 없음 ' + JSON.stringify(await coachMsg()), (await coachMsg()) === BLOCK && !(await p.$('.ml-coach [data-c]')));
+  step('일반 사이트: 막힌 글이면 게시 버튼을 가림', !(await p.isVisible('form button[type=submit]')) && (await p.isVisible('form .ml-gate')));
+  await p.click('form .ml-gate');
+  await p.evaluate(() => { document.querySelector('form').requestSubmit(); document.querySelector('form button[type=submit]').click(); });
+  await sleep(300);
+  step('일반 사이트: 막힌 글은 등록을 눌러도·페이지가 제출해도 안 올라감', (await sentWeb()) === 0 && (await p.isVisible('.ml-coach--block.ml-coach--nudge')));
+  await p.screenshot({ path: `${OUT}/9d-web-block.png`, fullPage: true });
+  await p.fill('form textarea', '영상 잘 봤어요 다음 편도 기다릴게요');
+  await p.waitForSelector('.ml-coach', { state: 'detached', timeout: 8000 }).catch(() => {});
+  await p.click('form button[type=submit]');
+  step('일반 사이트: 고쳐 쓰면 풀려서 제출됨', (await sentWeb()) === 1 && !(await p.$('.ml-gate')));
+  // 하고 싶은 말이 남은 공격적인 글은 제안만 하고, 올리는 건 막지 않는다
+  await p.fill('form textarea', '이건 좀 생각이 없는 듯');
+  await p.waitForSelector('form .ml-coach--web', { timeout: 8000 }).catch(() => {});
+  const softWeb = await p.evaluate(() => ({ block: !!document.querySelector('.ml-coach--block'), keep: !!document.querySelector('.ml-coach [data-c="keep"]') }));
+  await p.click('form button[type=submit]');
+  step('일반 사이트: 남길 말이 있는 글은 제안만 하고 제출은 됨 ' + JSON.stringify(softWeb), !softWeb.block && softWeb.keep && (await sentWeb()) === 2 && !(await p.$('.ml-coach')));
+  // 판정 전에 바로 등록해도 그 자리에서 본다: 멀쩡한 글은 판정 뒤 올라가고, 공격뿐인 글은 막힌다
+  await p.fill('form textarea', '잘 봤어요 고마워요');
+  await p.click('form button[type=submit]');
+  await p.waitForFunction(() => window.__sent() === 3, null, { timeout: 8000 }).catch(() => {});
+  step('일반 사이트: 판정 전에 등록해도 멀쩡한 글은 판정 뒤 올라감', (await sentWeb()) === 3);
+  await p.fill('form textarea', '꺼져 제발');
+  await p.click('form button[type=submit]', { timeout: 2000 }).catch(() => {});
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  step('일반 사이트: 판정 전에 등록해도 공격뿐인 글은 막힘', (await sentWeb()) === 3 && (await p.isVisible('.ml-coach--block')));
+  await p.fill('form textarea', '꺼져 꺼져');
+  await p.evaluate(() => document.querySelector('form').requestSubmit());
+  await sleep(2500);
+  step('일반 사이트: 판정 전에 페이지가 제출해도 공격뿐인 글은 막힘', (await sentWeb()) === 3 && (await p.isVisible('.ml-coach--block')));
+  await p.fill('form textarea', '');
+  await p.waitForSelector('.ml-coach', { state: 'detached', timeout: 8000 }).catch(() => {});
+  step('일반 사이트: 글을 다 지우면 풀림', (await p.isVisible('form button[type=submit]')) && !(await p.$('.ml-gate')));
+  // 서버가 늦어도 올리기를 오래 붙잡지 않는다: 4초가 지나면 사전으로 보고 정한다
+  judgeSlow = 9000;
+  await p.fill('form textarea', '잘 봤어요 다음에 또 올게요');
+  await p.click('form button[type=submit]');
+  await p.waitForFunction(() => window.__sent() === 4, null, { timeout: 7000 }).catch(() => {});
+  step('일반 사이트: 서버가 늦으면 4초 뒤 사전으로 보고 멀쩡한 글은 올림', (await sentWeb()) === 4);
+  judgeSlow = 0;
 
   // 9-2) 민감한 사이트: 메일·웹 메신저(manifest에서 제외)와 쪽지 화면(/messages)은 읽지도 않는다
   for (const url of ['https://mail.naver.com/v2/read/1', 'https://web.whatsapp.com/', 'https://blog.mallang-test.dev/messages/3']) {
@@ -553,7 +647,9 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   // blocked 4 = 막힌 주소 · 주소만 바뀐 이동 · 아이디를 붙인 주소 · 새 탭
   step('숫자가 서버로 감(겹쳐 불러도 한 번만) ' + JSON.stringify(sum), sum.softened === 18 && sum.hidden === 11 && sum.blocked === 4 && sum.flagged === 1);
   step('살펴본 글·공격적인 글 수는 기기가 보내지 않음', synced.length > 0 && !synced.some((x) => 'seen' in x || 'attack' in x));
-  step('작성 도우미 결과는 말 건 횟수마다 하나', sum.coach_shown === 6 && sum.coach_kept === 3 && sum.coach_fixed === 2 && sum.coach_edited === 1);
+  // 막는 단계에서 더한 것: 유튜브 막힘 2번(고쳐서 통과 → edited), 인스타그램 막힘 1번(지우고 떠남),
+  // 일반 사이트 막힘 2번(하나만 고쳐서 통과 → edited)과 제안 1번(그대로 제출 → kept). 막힌 글은 그대로 쓰기가 없어 kept로 끝나지 않는다.
+  step('작성 도우미 결과는 말 건 횟수마다 하나 ' + JSON.stringify(sum), sum.coach_shown === 12 && sum.coach_kept === 4 && sum.coach_fixed === 2 && sum.coach_edited === 4);
   step('보낸 숫자는 비움', Object.values((await getStorage('outbox')).outbox || {}).every((n) => n === 0));
   // 학교 시간에 본 것만 세기: 배경의 시계를 월요일 10시 · 일요일 10시로 맞춰 두 경우를 다 본다(언제 돌려도 같다).
   // 순화는 두 경우 모두 그대로 된다. 경계 시각(8시·17시·주말)은 test/filter.test.mjs가 본다.
@@ -571,7 +667,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
     await sleep(1500); // 숫자는 1초에 한 번 묶어 보낸다
     await bg({ type: 'mallang:sync' });
     step(`학교 시간만 세기(${counts ? '월요일 10시: 센다' : '일요일 10시: 안 센다'}) ${JSON.stringify(synced)}`,
-      (await modes())[1].startsWith('영상 구성이') && (counts ? total('softened') === 2 && total('hidden') === 1 : synced.length === 0));
+      (await modes())[1].startsWith('영상이 많이') && (counts ? total('softened') === 2 && total('hidden') === 1 : synced.length === 0));
   }
   await pin(null); // 뒤의 "오늘 쓸 양" 단계가 진짜 날짜를 쓴다
   policy.school_hours_only = false;
@@ -612,7 +708,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await sleep(2500);
   const softN = await modes();
   step('크레딧 없음이어도 온 판정은 쓰고, 나머지는 사전으로 ' + JSON.stringify(softN.map((m) => m.slice(0, 6))),
-    softN[1].startsWith('영상 구성이') && softN[2] === 'HIDDEN' && softN[3] === 'HIDDEN' && softN[0] === 'ORIG');
+    softN[1].startsWith('영상이 많이') && softN[2] === 'HIDDEN' && softN[3] === 'HIDDEN' && softN[0] === 'ORIG');
   const LOW = '선생님 AI 키의 크레딧이 떨어졌어요 · 지금은 욕설만 가려요';
   step('크레딧 없음 → 머리 줄 ' + JSON.stringify(await p.textContent('.ml-status').catch(() => '')), (await p.textContent('.ml-status').catch(() => '')).includes(LOW));
   step('크레딧 없음 → 팝업에 적을 말', (await getStorage('aiStatus')).aiStatus?.message === LOW);
@@ -626,7 +722,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await sleep(2500);
   const softQ = await modes();
   step('한도가 차도 온 판정은 쓰고, 나머지는 사전으로 ' + JSON.stringify(softQ.map((m) => m.slice(0, 6))),
-    softQ[1].startsWith('영상 구성이') && softQ[2] === 'HIDDEN' && softQ[3] === 'HIDDEN' && softQ[0] === 'ORIG' && softQ[4] === 'ORIG');
+    softQ[1].startsWith('영상이 많이') && softQ[2] === 'HIDDEN' && softQ[3] === 'HIDDEN' && softQ[0] === 'ORIG' && softQ[4] === 'ORIG');
   step('한도가 찼다고 머리 줄에 알림', (await p.textContent('.ml-status').catch(() => '')).includes('오늘 AI가 쓸 수 있는 양을 다 썼어요'));
   const softCalls = calls;
   await forget();
@@ -659,6 +755,20 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await sleep(500);
   step('로그아웃하면 차단 규칙도 걷음', (await sw.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).length === 0);
 
+  // 12-2) AI 없이 사전만으로 볼 때: 욕을 빼면 남는 말이 거의 없는 글만 막고, 하고 싶은 말이 남은 글은 막지 않는다
+  await p.goto('https://blog.mallang-test.dev/post/3');
+  await p.evaluate(() => { let n = 0; document.querySelector('form').addEventListener('submit', () => n++); window.__sent = () => n; });
+  const d12 = drafts.length;
+  await p.fill('form textarea', 'ㅅㅂ 꺼져');
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  await p.click('form .ml-gate').catch(() => {});
+  step('사전만으로: 욕뿐인 글은 막힘 ' + JSON.stringify(await coachMsg()), (await coachMsg()) === BLOCK && (await sentWeb()) === 0);
+  await p.fill('form textarea', '존나 재밌네 다음 편 언제 나와요');
+  await p.waitForSelector('form .ml-coach--web:not(.ml-coach--block)', { timeout: 8000 }).catch(() => {});
+  const dictSoft = { msg: await coachMsg(), keep: !!(await p.$('.ml-coach [data-c="keep"]')) };
+  await p.click('form button[type=submit]');
+  step('사전만으로: 하고 싶은 말이 남은 글은 막지 않음 ' + JSON.stringify(dictSoft), dictSoft.msg.includes('한 번만 더 생각해 볼까요?') && dictSoft.keep && (await sentWeb()) === 1 && drafts.length === d12);
+
   // 13) 학교가 정책으로 반 코드를 넣어 둔 기기: 켜지면 알아서 들어가고, 나가기를 잠근다
   const managed = await sw.evaluate(async () => {
     chrome.storage.managed.get = async () => ({ classCode: 'k7m2qx', deviceName: '컴퓨터실 3번' });
@@ -690,7 +800,7 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await sleep(4000);
   step('선생님 기기: 사이트를 막지 않음', p.url() === 'https://www.blocked-test.dev/game');
   step('선생님 기기: 숫자를 세지 않음', !Object.values((await getStorage('outbox')).outbox || {}).some(Boolean));
-  step('선생님 기기: AI 순화는 됨', (await webModes()).some((w) => w.startsWith('영상 구성이')));
+  step('선생님 기기: AI 순화는 됨', (await webModes()).some((w) => w.startsWith('영상이 많이')));
 
   // 15) 다크
   await p.goto('https://www.youtube.com/mallang-test?dark');
@@ -698,6 +808,12 @@ const formsPage = () => `<!doctype html><html lang="ko"><head><meta charset="utf
   await p.click('ytd-comment-view-model:nth-of-type(2) .ml-chip');
   await sleep(200);
   await p.screenshot({ path: `${OUT}/4-dark.png`, fullPage: true });
+  await p.click('#contenteditable-root');
+  await p.keyboard.type('꺼져 진짜 다시는 올리지 마');
+  await p.waitForSelector('.ml-coach--block', { timeout: 8000 }).catch(() => {});
+  await p.click('.ml-gate').catch(() => {});
+  step('어둡게: 막힘 안내', await p.isVisible('.ml-coach--block'));
+  await p.screenshot({ path: `${OUT}/4b-dark-block.png`, clip: { x: 0, y: 0, width: 1000, height: 420 } });
 
   // 16) 진짜 유튜브(댓글 DOM 실물 확인)
   if (!process.env.SKIP_REAL) {

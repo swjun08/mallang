@@ -28,12 +28,14 @@ const MEMBERS = {
 };
 const row = (id, name, seen, attack, fixed, score, prev, place, mine = false) =>
   ({ class_id: id, name, seen, attack, coach_shown: fixed * 2, coach_fixed: fixed, coach_edited: fixed ? 1 : 0, blocked: 0, score, prev_score: prev, place, mine });
+// 반마다 이번 달 가장 잘한 점. 서버는 점수가 난 반에만 주고, n은 그 반 자기 숫자다.
+const WHY = { c1: { kind: 'clean', n: 1231 }, c2: { kind: 'improved', n: 1.2 }, c4: { kind: 'fixed', n: 8 }, c5: { kind: 'noblock', n: 0 }, c3: { kind: 'fixed', n: 2 } };
 const ROWS = [
   row('c1', '1학년 3반', 1240, 9, 5, 99.3, 99.1, 1), row('c2', '1학년 4반', 980, 10, 3, 99.0, 97.8, 2), row('c4', '2학년 2반', 1500, 21, 7, 98.6, 98.6, 3),
   row('c5', '2학년 3반', 760, 14, 0, 98.2, 98.9, 4), row('c3', LONG, 420, 12, 1, 97.1, null, 5), row('c6', '3학년 1반', 40, 1, 0, null, null, null),
   // 함께 쓴 학생이 5명이 안 되는 반: 숫자가 전부 null로 오고 맨 아래에 온다
   { class_id: 'c7', name: '3학년 2반', small: true, seen: null, attack: null, coach_shown: null, coach_fixed: null, coach_edited: null, blocked: null, score: null, prev_score: null, place: null, mine: false },
-];
+].map((r) => ({ ...r, reason: WHY[r.class_id] || null }));
 const BOARDS = {
   [M0]: { month: M0, months: [M0, M1], min_seen: 100, min_users: 5, school: { seen: 4940, attack: 67, score: 98.6, prev_score: 98.0 }, improved: 'c2', rows: ROWS },
   [M1]: { month: M1, months: [M0, M1], min_seen: 100, school: { seen: 3100, attack: 62, score: 98.0, prev_score: null }, improved: null,
@@ -43,7 +45,7 @@ const TEACHER = { email: 't@school.kr', name: '김말랑', school: '말랑고등
 const meT = (db = TEACHER) => ({ role: 'teacher', email: db.email, name: db.name, school: db.school, policy: db.policy, classes: db.classes, min_users: 5, ai: db.ai ?? null });
 const KEY = { hint: 'sk-ant-…ab12', added: TODAY, bad: false, low: false }; // 서버는 키 원문 대신 이것만 준다
 const meS = { role: 'student', name: '서준', class: { id: 'c5', name: '2학년 3반' }, school: '말랑고등학교', policy: { ...POLICY, level_lock: 2 } };
-const RANK = { month: M0, score: 98.2, prev_score: 98.9, place: 4, of: 6, seen: 760, min_seen: 100 };
+const RANK = { month: M0, score: 98.2, prev_score: 98.9, place: 4, of: 6, seen: 760, min_seen: 100, reason: WHY.c5 };
 const STATS = { day: TODAY, softened: 41, hidden: 4, types: { 욕설: 19, 조롱: 13, '외모 비하': 7, 혐오: 4, 비꼼: 2 } };
 // 학생에게는 3등 안의 반과 자기 반만 온다
 const STUDENT = { ...TEACHER, classes: [], boards: { [M0]: { ...BOARDS[M0], rows: [...ROWS.slice(0, 3), { ...ROWS[3], mine: true }] }, [M1]: BOARDS[M1] }, rank: RANK };
@@ -189,6 +191,7 @@ function stub(seed) {
   const step = (name, ok) => log.push(`${ok ? 'PASS' : 'FAIL'} ${name}`);
   const wait = (p, ms = 150) => p.waitForTimeout(ms);
   const txt = (p, sel) => p.locator(sel).first().innerText({ timeout: 2000 }).catch(() => '');
+  const plain = (t) => t.replace(/\u00a0/g, ' '); // 잘한 점 한 줄은 떨어지면 어색한 말을 붙는 빈칸으로 묶어 둔다
   const seen = (p, sel) => p.locator(sel).first().isVisible().catch(() => false);
   const sentOf = (p, key) => p.evaluate((k) => window.__sent.filter((m) => (m.fn || m.op || m.type) === k), key);
   async function open(url, seed, size) {
@@ -252,6 +255,7 @@ function stub(seed) {
   step('팝업 학생: 크롬 팝업 높이(600px) 안에 들어가고, 바꾼 이유는 많은 순서로 셋만', (await p.evaluate(() => document.documentElement.scrollHeight)) <= 600 && (await p.locator('#types .bar').count()) === 3);
   step('팝업 학생: 선생님이 끄기를 막으면 스위치 없음', !(await seen(p, '#power')));
   step('팝업 학생: 4등이면 등수 없이 점수와 지난달 차이만', (await txt(p, '#rank')).includes('98.2') && (await txt(p, '#rank')).includes('지난달보다 −0.7') && !(await txt(p, '#rank')).includes('등'));
+  step('팝업 학생: 우리 반이 이번 달 가장 잘한 점 한 줄', plain(await txt(p, '.rank-why')) === '막아 둔 사이트를 한 번도 열지 않았어요');
   step('팝업 학생: 잠긴 강도는 못 바꾸고 이유를 말함', (await p.locator('#level input:disabled').count()) === 3 && (await txt(p, '#level-hint')) === '선생님이 ‘보통’으로 정했어요');
   step('팝업 학생: 열 때 동기화', (await sentOf(p, 'mallang:sync')).length === 1);
   await shot(p, 'popup-2-student');
@@ -281,9 +285,10 @@ function stub(seed) {
   step('팝업: 하루 지난 안내는 보이지 않음', !(await seen(p, '#notice')));
   await p.close();
 
-  p = await open(POPUP, student({ policy: { ...POLICY, allow_pause: true }, rank: { ...RANK, score: 99.0, prev_score: 97.8, place: 2 }, managed: { locked: true },
+  p = await open(POPUP, student({ policy: { ...POLICY, allow_pause: true }, rank: { ...RANK, score: 99.0, prev_score: 97.8, place: 2, reason: WHY.c2 }, managed: { locked: true },
     aiStatus: { ok: false, code: 'QUOTA', detail: '', message: '오늘 AI가 쓸 수 있는 양을 다 썼어요. 새로 보는 글은 내일까지 욕설만 가려요.', at: Date.now() } }), POP);
-  step('팝업 학생: 3등 안이면 등수도 보임', (await txt(p, '.rank-place')) === '2등' && (await txt(p, '#rank')).includes('지난달보다 +1.2'));
+  step('팝업 학생: 3등 안이면 등수도 보임', (await txt(p, '.rank-place')) === '2등');
+  step('팝업 학생: 오른 반은 몇 점 올랐는지 한 줄(점수 옆에 같은 말을 다시 적지 않음)', (await txt(p, '.rank-why')) === '지난달보다 1.2점 올랐어요' && !(await txt(p, '#rank')).includes('+1.2'));
   step('팝업 학생: 학교가 설치한 기기는 반 나가기 없음', !(await seen(p, '#leave')) && (await seen(p, '#about')));
   step('팝업 학생: AI를 다 썼으면 무슨 일인지와 그동안 어떻게 되는지 알림', (await txt(p, '#ai')) === '오늘 AI가 쓸 수 있는 양을 다 썼어요. 새로 보는 글은 내일까지 욕설만 가려요.');
   step('팝업 학생: 풀려 있으면 강도를 고를 수 있음', (await p.locator('#level input:disabled').count()) === 0);
@@ -326,6 +331,7 @@ function stub(seed) {
 
   p = await open(POPUP, student({ rank: { ...RANK, score: null, prev_score: null, place: null, seen: 40 }, stats: null }), POP);
   step('팝업 학생: 글이 모자라면 집계 중', (await txt(p, '#rank')).includes('아직 집계 중이에요') && (await txt(p, '#rank')).includes('60개를 더 보면'));
+  step('팝업 학생: 점수가 없으면 잘한 점 한 줄도 없음', !(await seen(p, '.rank-why')));
   await shot(p, 'popup-2-student-new');
   await p.close();
   p = await open(POPUP, student({ rank: { ...RANK, small: true, min_users: 5, score: null, prev_score: null, place: null, seen: null }, stats: null }), POP);
@@ -534,6 +540,11 @@ function stub(seed) {
   step('랭킹: 5명이 안 되는 반은 등수·숫자 없이 "학생 5명부터" ' + JSON.stringify(fewRow), fewRow[0] === '' && fewRow[2] === '학생 5명부터' && fewRow[4] === '–' && fewRow[5] === '–' && !fewRow.join('').includes('0'));
   step('랭킹: 글이 모자란 반은 집계 중', (await txt(p, '.tbl tbody tr >> nth=5')).includes('집계 중'));
   step('랭킹: 고쳐 쓴 횟수는 바꾸기 + 스스로 고침', (await txt(p, '.tbl tbody tr >> nth=0 >> td >> nth=5')) === '6');
+  const whys = (await p.$$eval('.tbl tbody tr', (trs) => trs.map((tr) => tr.querySelector('.praise')?.textContent ?? null))).map((t) => t && plain(t));
+  step('랭킹 표: 반 이름 아래 가장 잘한 점(점수가 없는 반은 없음) ' + JSON.stringify(whys), JSON.stringify(whys) === JSON.stringify([
+    '본 글 가운데 공격 없는 글이 1,231개예요', '지난달보다 1.2점 올랐어요', '올리기 전에 고운 말로 고친 댓글이 8개예요', '막아 둔 사이트를 한 번도 열지 않았어요',
+    '올리기 전에 고운 말로 고친 댓글이 2개예요', null, null]));
+  step('랭킹 단상: 점수 아래 가장 잘한 점', plain(await txt(p, '#rank-body .p1 .praise')) === '본 글 가운데 공격 없는 글이 1,231개예요' && (await p.locator('#rank-body .pod .praise').count()) === 3);
   step('랭킹: 이번 달', (await txt(p, '#month')) === ym(M0) && (await p.locator('#newer').isDisabled()) && !(await p.locator('#older').isDisabled()));
   await shot(p, 'dash-4-rank');
   await p.click('#show-open');
@@ -542,6 +553,7 @@ function stub(seed) {
   step('교실 화면: 학교 점수, 1~3등, 가장 많이 좋아진 반만', show.includes('98.6') && show.includes('1학년 3반') && show.includes('2학년 2반') && show.includes('가장 많이 좋아진 반'));
   step('교실 화면: 4등 아래 반과 5명이 안 되는 반은 나오지 않음', !show.includes('2학년 3반') && !show.includes('3학년 1반') && !show.includes('3학년 2반') && !show.includes('동아리'));
   step('교실 화면: 무엇을 잰 점수인지 적음', show.includes('우리가 본 글 가운데') && show.includes('우리가 쓴 글의 점수가 아니에요'));
+  step('교실 화면: 1~3등 반마다 가장 잘한 점', (await p.locator('#show .pod .praise').count()) === 3 && plain(show).includes('지난달보다 1.2점 올랐어요') && !plain(show).includes('막아 둔 사이트를'));
   await p.screenshot({ path: `${OUT}/dash-4-show.png` });
   await p.keyboard.press('Escape');
   await wait(p);
@@ -589,6 +601,23 @@ function stub(seed) {
     await wait(p, 300);
     step(`교실 화면 반 코드 ${w}×${h}: 긴 반 이름도 한 화면에`, await fits());
     await p.screenshot({ path: `${OUT}/dash-3-code-sheet-${w}.png` });
+    await p.close();
+  }
+
+  // 긴 반 이름 + '가장 많이 좋아진 반' 꼬리표 + 잘한 점 한 줄이 한 칸에 모여도 줄이 무너지지 않는다
+  const LONGBEST = { ...TEACHER, boards: { [M0]: { ...BOARDS[M0], improved: 'c3' } } };
+  for (const w of [1280, 720]) {
+    p = await open(DASH + '#rank', { storage: { auth: { role: 'teacher', me: meT() } }, db: LONGBEST }, { width: w, height: 900 });
+    await wait(p, 300);
+    const geo = await p.evaluate((name) => {
+      const tr = [...document.querySelectorAll('.tbl tbody tr')].find((x) => x.querySelector('b')?.textContent === name);
+      const at = (el) => el.getBoundingClientRect();
+      const td = tr.children[1];
+      const [b, who, chip, why] = [td.querySelector('b'), td.querySelector('.who'), td.querySelector('.chip'), td.querySelector('.praise')].map(at);
+      return { ok: why.top >= who.bottom - 0.5 && Math.abs(why.left - b.left) < 1 && why.right <= at(td).right + 0.5 && b.width > 80 && chip.bottom <= who.bottom + 0.5, row: Math.round(at(tr).height) };
+    }, LONG);
+    step(`랭킹 표 ${w}px: 긴 반 이름·꼬리표 아래에 잘한 점이 겹치지 않고 들어감 ` + JSON.stringify(geo), geo.ok);
+    await shot(p, `dash-4-rank-long-${w}`);
     await p.close();
   }
 

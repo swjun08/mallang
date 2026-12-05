@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PROMPT_VERSION } from '../supabase/functions/judge/prompt.ts';
 
 const STACK = process.env.LOCAL_STACK || path.join(path.dirname(fileURLToPath(import.meta.url)), '../scripts/local-stack.sh');
 const { url: BASE, key: KEY, auth_key: AUTH_JWT, service_key: SERVICE, db: DB } = JSON.parse(execFileSync(STACK, ['env', 'all']));
@@ -214,7 +215,7 @@ try {
   // 기기가 알려 주는 숫자: 살펴본 글·공격적인 글은 받지 않고(서버가 센다), 나머지는 한 번·하루에 보낼 수 있는 양을 묶는다
   const s1 = await ok('student_sync', { p_token: j.token, p_stats: { seen: 40, attack: 3, softened: 2, hidden: 1, coach_shown: 2, coach_fixed: 1, coach_edited: 0, coach_kept: 1, blocked: 0, flagged: 1 } });
   assert.deepEqual(s1.me, j.me);
-  assert.deepEqual(s1.rank, { month, score: null, prev_score: null, place: null, of: 0, seen: null, min_seen: 100, small: true, min_users: 5 });
+  assert.deepEqual(s1.rank, { month, score: null, prev_score: null, place: null, of: 0, seen: null, min_seen: 100, small: true, min_users: 5, reason: null });
   assert.equal((await ok('member_list', { p_token: T, p_class: c1.id }))[0].last_seen, kst());
   await ok('student_sync', { p_token: j.token, p_stats: { seen: 999999, attack: 5000, softened: 999999, hidden: 'x', coach_fixed: 2.9, coach_kept: -7, 모르는칸: 9 } });
   await ok('student_sync', { p_token: j.token, p_stats: null });
@@ -290,16 +291,18 @@ try {
   step('정책: 차단 목록·강도 고정·끄기 허용·학교 시간만 세기');
 
   // ── 랭킹 ───────────────────────────────────────────────
-  // 반 일곱 개: [이번 달 seen, attack, coach_fixed, coach_edited] / [지난달 seen, attack]
+  // 반 일곱 개: [이번 달 seen, attack, coach_fixed, coach_edited, blocked] / [지난달 seen, attack]
+  // 가장 잘한 점(reason): 점수가 난 반(A·B·C·F·G)끼리 kind마다 등수를 매겨 가장 앞인 것. 같으면 fixed > improved > clean > noblock.
+  //   fixed(1,000개당) C 9 · A 5 · F 5 / improved A 2.7 · F 1.7 / clean(점수) B · A·C·F · G / noblock(blocked 0) A·C·G
   const r = await signup('rank');
   const plan = {
-    A: [[1000, 13, 3, 2], [500, 20]], // 98.7 ← 96.0  (+2.7: 가장 많이 오른 반)
-    B: [[200, 2, 0, 0], [400, 2]], //    99.0 ← 99.5  (떨어짐)
-    C: [[1000, 13, 9, 0], [99, 5]], //   98.7, 지난달은 글이 모자라 점수 없음. 고쳐 쓴 횟수가 많아 A보다 앞
-    D: [[99, 0, 0, 0], null], //         글이 100개가 안 됨 → 점수 없음
-    E: [null, null], //                  기록 없음
-    F: [[1000, 13, 5, 0], [1000, 30]], // 98.7 ← 97.0. A와 점수·고쳐 쓴 횟수(5)가 같아 같은 등수
-    G: [[300, 9, 0, 0], [300, 9]], //    97.0 ← 97.0  (그대로)
+    A: [[1000, 13, 3, 2, 0], [500, 20]], // 98.7 ← 96.0  (+2.7: 가장 많이 오른 반) → improved 1등(noblock 1등과 같으면 improved)
+    B: [[200, 2, 0, 0, 1], [400, 2]], //    99.0 ← 99.5  (떨어짐) → clean 1등
+    C: [[1000, 13, 9, 0, 0], [99, 5]], //   98.7, 지난달은 글이 모자라 점수 없음. 고쳐 쓴 횟수가 많아 A보다 앞 → fixed 1등
+    D: [[99, 0, 0, 0, 0], null], //         글이 100개가 안 됨 → 점수 없음, reason null
+    E: [null, null], //                     기록 없음 → small, reason null
+    F: [[1000, 13, 5, 0, 2], [1000, 30]], // 98.7 ← 97.0. A와 점수·고쳐 쓴 횟수(5)가 같아 같은 등수 → fixed·improved·clean 모두 2등이라 fixed
+    G: [[300, 9, 0, 0, 0], [300, 9]], //    97.0 ← 97.0  (그대로) → clean 5등보다 noblock 1등
   };
   const cls = {};
   const stu = {};
@@ -307,19 +310,19 @@ try {
   for (const [name, [now, prev]] of Object.entries(plan)) {
     cls[name] = await ok('class_create', { p_token: r.token, p_name: name });
     stu[name] = (await join(cls[name].code, `${name}반 학생`)).token;
-    if (now) setDay(cls[name].id, { seen: now[0], attack: now[1], coach_shown: now[2] + now[3], coach_fixed: now[2], coach_edited: now[3] });
+    if (now) setDay(cls[name].id, { seen: now[0], attack: now[1], coach_shown: now[2] + now[3], coach_fixed: now[2], coach_edited: now[3], blocked: now[4] });
     if (prev) setDay(cls[name].id, { seen: prev[0], attack: prev[1] }, LAST);
   }
   const lastMonth = sql(`select to_char(${LAST}, 'YYYY-MM')`);
   const row = (name, o) => ({ class_id: cls[name].id, name, coach_shown: 0, coach_fixed: 0, coach_edited: 0, blocked: 0, mine: false, small: false, ...o });
-  const hidden = { seen: null, attack: null, coach_shown: null, coach_fixed: null, coach_edited: null, blocked: null, score: null, place: null, small: true };
+  const hidden = { seen: null, attack: null, coach_shown: null, coach_fixed: null, coach_edited: null, blocked: null, score: null, place: null, small: true, reason: null };
   const full = [
-    row('B', { seen: 200, attack: 2, score: 99, prev_score: 99.5, place: 1 }),
-    row('C', { seen: 1000, attack: 13, coach_shown: 9, coach_fixed: 9, score: 98.7, prev_score: null, place: 2 }),
-    row('A', { seen: 1000, attack: 13, coach_shown: 5, coach_fixed: 3, coach_edited: 2, score: 98.7, prev_score: 96, place: 3 }),
-    row('F', { seen: 1000, attack: 13, coach_shown: 5, coach_fixed: 5, score: 98.7, prev_score: 97, place: 3 }),
-    row('G', { seen: 300, attack: 9, score: 97, prev_score: 97, place: 5 }), // 공동 3등 다음은 5등
-    row('D', { seen: 99, attack: 0, score: null, prev_score: null, place: null }),
+    row('B', { seen: 200, attack: 2, blocked: 1, score: 99, prev_score: 99.5, place: 1, reason: { kind: 'clean', n: 198 } }),
+    row('C', { seen: 1000, attack: 13, coach_shown: 9, coach_fixed: 9, score: 98.7, prev_score: null, place: 2, reason: { kind: 'fixed', n: 9 } }),
+    row('A', { seen: 1000, attack: 13, coach_shown: 5, coach_fixed: 3, coach_edited: 2, score: 98.7, prev_score: 96, place: 3, reason: { kind: 'improved', n: 2.7 } }),
+    row('F', { seen: 1000, attack: 13, coach_shown: 5, coach_fixed: 5, blocked: 2, score: 98.7, prev_score: 97, place: 3, reason: { kind: 'fixed', n: 5 } }),
+    row('G', { seen: 300, attack: 9, score: 97, prev_score: 97, place: 5, reason: { kind: 'noblock', n: 0 } }), // 공동 3등 다음은 5등
+    row('D', { seen: 99, attack: 0, score: null, prev_score: null, place: null, reason: null }),
     row('E', { ...hidden, prev_score: null }), // 아무도 안 쓴 반: 숫자 없이 small
   ];
   const forTeacher = await ok('ranking', { p_token: r.token, p_month: null });
@@ -336,9 +339,18 @@ try {
   assert.deepEqual((await ok('ranking', { p_token: stu.A })).rows, full.slice(0, 4).map(mine('A')));
   const forStudent = await ok('ranking', { p_token: stu.A });
   assert.deepEqual([forStudent.school, forStudent.improved, forStudent.months], [forTeacher.school, cls.A.id, [month, lastMonth]]);
-  assert.deepEqual((await ok('student_sync', { p_token: stu.G })).rank, { month, score: 97, prev_score: 97, place: 5, of: 5, seen: 300, min_seen: 100, small: false, min_users: 5 });
-  assert.deepEqual((await ok('student_sync', { p_token: stu.D })).rank, { month, score: null, prev_score: null, place: null, of: 5, seen: 99, min_seen: 100, small: false, min_users: 5 });
-  assert.deepEqual((await ok('student_sync', { p_token: stu.A })).rank, { month, score: 98.7, prev_score: 96, place: 3, of: 5, seen: 1000, min_seen: 100, small: false, min_users: 5 });
+  assert.deepEqual((await ok('student_sync', { p_token: stu.G })).rank, { month, score: 97, prev_score: 97, place: 5, of: 5, seen: 300, min_seen: 100, small: false, min_users: 5, reason: { kind: 'noblock', n: 0 } });
+  assert.deepEqual((await ok('student_sync', { p_token: stu.D })).rank, { month, score: null, prev_score: null, place: null, of: 5, seen: 99, min_seen: 100, small: false, min_users: 5, reason: null });
+  assert.deepEqual((await ok('student_sync', { p_token: stu.A })).rank, { month, score: 98.7, prev_score: 96, place: 3, of: 5, seen: 1000, min_seen: 100, small: false, min_users: 5, reason: { kind: 'improved', n: 2.7 } });
+  // 가장 잘한 점: 학생 토큰도 학교의 모든 반으로 골라 선생님 화면과 같고(위 rows 비교), n은 그 줄 자기 숫자에서 나온다.
+  // 학생에게 안 가는 반(G·D·E)의 id나 그 반만의 한 줄(noblock)은 응답 어디에도 없다.
+  const own = (x) => x.reason === null || {
+    fixed: x.coach_fixed + x.coach_edited, improved: Math.round((x.score - x.prev_score) * 10) / 10, clean: x.seen - x.attack, noblock: x.blocked === 0 ? 0 : NaN,
+  }[x.reason.kind] === x.reason.n;
+  for (const token of [r.token, stu.A, stu.D, stu.G]) assert.ok((await ok('ranking', { p_token: token })).rows.every(own), 'reason의 숫자가 그 반 자기 숫자가 아니에요');
+  const forA = JSON.stringify(await ok('ranking', { p_token: stu.A }));
+  assert.ok(![cls.G.id, cls.D.id, cls.E.id, 'noblock'].some((x) => forA.includes(x)), '학생에게 안 가는 반이 새어 나가요');
+  step('가장 잘한 점(reason): kind 고르기·같으면 fixed > improved > clean > noblock, 학생도 같음, 점수 없는 반·small은 null, 안 보이는 반은 안 샘');
   // 등수가 매겨진 반이 셋 이하인 작은 학교: 3등 안이어도 등수가 가장 낮은 반은 다른 반 학생에게 가지 않는다
   const names = async (token) => (await ok('ranking', { p_token: token })).rows.map((x) => x.name);
   const small = await signup('small');
@@ -385,7 +397,7 @@ try {
   assert.deepEqual(few.rows.find((x) => x.name === '동아리'), { class_id: club.id, name: '동아리', mine: false, prev_score: null, ...hidden });
   assert.deepEqual(few.school, { seen: 400, attack: 4, score: 99, prev_score: null }); // 학교 합계에도 안 넣는다(다른 반을 빼서 알아낼 수 없게)
   assert.deepEqual((await ok('student_sync', { p_token: kids[0] })).rank,
-    { month, score: null, prev_score: null, place: null, of: 1, seen: null, min_seen: 100, small: true, min_users: 5 });
+    { month, score: null, prev_score: null, place: null, of: 1, seen: null, min_seen: 100, small: true, min_users: 5, reason: null });
   assert.deepEqual((await ok('ranking', { p_token: kids[0] })).rows.map((x) => [x.name, x.small, x.seen, x.mine]), [['동아리', true, null, true]]); // 등수가 매겨진 반이 하나뿐이라 그 반은 안 간다
   // 다섯 번째 기기가 쓰면(판별을 불러도 쓴 것이다) 그날 숫자와 그 달 점수가 보인다
   assert.equal((await judge(kids[4], [`다섯 번째 기기 (${run})`])).status, 200);
@@ -424,7 +436,7 @@ try {
     const res = await fetch(`${BASE}/rest/v1/decrypted_secrets?select=*`, { headers: { apikey: SERVICE, 'Accept-Profile': schema } });
     assert.ok(!res.ok, `${schema} 스키마가 밖에 보여요(${res.status})`);
   }
-  for (const fn of ['hash', 'teacher', 'member', 'new_token', 'fail', 'purge', 'count_seen', 'key_json', 'drop_key_secret']) assert.equal((await call(fn, { p: 'x', p_token: 'x', p_prefix: 'x', p_code: 'x' })).status, 404, `private.${fn}이 밖에 보여요`);
+  for (const fn of ['hash', 'teacher', 'member', 'new_token', 'fail', 'purge', 'count_seen', 'key_json', 'drop_key_secret', 'rank_reasons']) assert.equal((await call(fn, { p: 'x', p_token: 'x', p_prefix: 'x', p_code: 'x' })).status, 404, `private.${fn}이 밖에 보여요`);
   assert.equal((await call('teacher_me', { p_token: T }, { key: null })).status, 401); // 키 없이는 아무것도
   assert.equal((await call('judge_wait', { p_hashes: [] }, { key: SERVICE })).status, 200); // 서버 키로는 된다
   step('표 직접 접근·서버 전용 함수·안쪽 도우미는 공개 키로 못 쓴다');
@@ -507,7 +519,7 @@ try {
   await fake.reset();
   const t = (s) => `${s} (${run})`; // 지난 실행에서 저장된 판정에 걸리지 않게
   const HIDE = { severity: 3, type: '없음', evidence: '', keep: false, rewrite: '' };
-  const hashOf = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('3\n' + text.trim().replace(/\s+/g, ' '))))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const hashOf = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(PROMPT_VERSION + '\n' + text.trim().replace(/\s+/g, ' '))))].map((x) => x.toString(16).padStart(2, '0')).join('');
   const cached = async (text) => sql(`select coalesce((select case when result is null then 'pending' else 'saved' end from public.judge_cache where hash = '${await hashOf(text)}'), 'none')`);
   const used = () => Number(classDay(c1.id).ai_texts ?? 0);
   const before = classDay(c1.id);
@@ -515,7 +527,7 @@ try {
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.deepEqual(Object.keys(first.body), ['results']);
   const [mock, clean, gone] = first.body.results;
-  assert.deepEqual(mock, { severity: 2, type: '조롱', evidence: '뇌가 없나 ㅋㅋ', keep: true, rewrite: '영상 구성이 많이 아쉬웠어요.' });
+  assert.deepEqual(mock, { severity: 2, type: '조롱', evidence: '뇌가 없나 ㅋㅋ', keep: true, rewrite: '영상이 많이 아쉬웠어요.' });
   assert.deepEqual(clean, { severity: 0, type: '없음', evidence: '', keep: true, rewrite: '' }); // 답에 없던 글은 서버가 "문제없음"으로 채운다
   assert.deepEqual(gone, { severity: 3, type: '욕설', evidence: '꺼져', keep: false, rewrite: '' });
   assert.deepEqual(first.body.results.slice(3), [mock, clean, null]); // 같은 글·공백만 다른 글은 같은 판정, 빈 글은 null

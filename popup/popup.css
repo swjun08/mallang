@@ -161,6 +161,16 @@ body {
   color: var(--faint);
   font-size: 18px;
 }
+/* 이번 달 우리 반이 가장 잘한 점 한 줄. 카드 폭을 다 쓴다. */
+.rank-why {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  text-wrap: balance;
+}
 .rank.wait b {
   font-size: 15px;
   font-weight: 650;

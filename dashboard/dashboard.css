@@ -496,6 +496,7 @@ form.line .err {
   --img: 84px;
   --name: 16px;
   --num: 26px;
+  --why: 14px;
   --w: 176px;
   --h: 44px;
   display: flex;
@@ -542,6 +543,22 @@ form.line .err {
   margin-left: 2px;
   font-size: 0.5em;
   font-weight: 600;
+}
+/* 반마다 이번 달 가장 잘한 점 한 줄(단상·표·교실 화면) */
+.praise {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: normal;
+  text-wrap: balance;
+}
+.pod .praise {
+  max-width: 100%;
+  margin-top: 4px;
+  font-size: var(--why);
+}
+.tbl .praise {
+  margin-top: 3px;
 }
 .step {
   display: grid;
@@ -910,6 +927,7 @@ dialog.show {
   --img: clamp(84px, 12.5vw, 200px);
   --name: clamp(18px, 2.5vw, 40px);
   --num: clamp(30px, 4.4vw, 72px);
+  --why: clamp(14px, 1.5vw, 26px);
   --w: clamp(150px, 24vw, 400px);
   --h: clamp(34px, 7.5vh, 84px);
   align-self: end;
@@ -1006,6 +1024,14 @@ dialog.show {
   }
   .tbl th:nth-child(n + 5),
   .tbl td:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+/* 아주 좁으면 '지난달보다' 칸도 접는다: 반 이름과 잘한 점 한 줄이 들어갈 자리를 남긴다 */
+@media (max-width: 480px) {
+  .tbl th:nth-child(4),
+  .tbl td:nth-child(4) {
     display: none;
   }
 }

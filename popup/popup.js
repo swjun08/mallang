@@ -1,6 +1,6 @@
 // 팝업. 들어오기 전엔 반 코드 넣기 하나만, 들어온 뒤엔 오늘 숫자·우리 반 점수·강도만 보여 준다.
 // 반·막을 사이트·랭킹 관리는 관리 화면(dashboard)에서 한다.
-const { $, h, num, since, send, run, wireJoin, openDash } = MallangUI;
+const { $, h, num, since, praise, send, run, wireJoin, openDash } = MallangUI;
 const LOCKED = { 1: '‘약하게’로', 2: '‘보통’으로', 3: '‘강하게’로' };
 const HINT = { 1: '욕설·혐오만 바꿔요', 2: '욕설·비하에 조롱까지 바꿔요', 3: '비꼼과 공격적인 말투까지 바꿔요' };
 const today = () => new Date().toLocaleDateString('sv');
@@ -100,13 +100,16 @@ function rank(r) {
   el.classList.toggle('wait', !scored);
   el.replaceChildren(...[
     h('span', {}, scored
-      ? [small('이번 달 우리 반 클린 점수'), em(Number(r.score).toFixed(1)), since(r.score, r.prev_score)]
+      // 오른 반은 아래 한 줄이 "지난달보다 몇 점 올랐어요"라서 점수 옆에 같은 말을 다시 적지 않는다
+      ? [small('이번 달 우리 반 클린 점수'), em(Number(r.score).toFixed(1)), r.reason?.kind !== 'improved' && since(r.score, r.prev_score)]
       // 함께 쓰는 친구가 몇 명 안 되면(small) 반 숫자가 곧 한 사람의 숫자라 점수를 내지 않는다
       : [small('이번 달 우리 반'), h('b', {}, '아직 집계 중이에요'), h('i', {}, r.small
         ? `친구 ${num(r.min_users || 5)}명이 함께 쓰면 점수가 나와요`
         : `글 ${num(Math.max(1, r.min_seen - r.seen))}개를 더 보면 점수가 나와요`)]),
     scored && r.place >= 1 && r.place <= 3 && h('span', { class: 'rank-place' }, `${r.place}등`),
     h('span', { class: 'rank-go', 'aria-hidden': 'true' }, '›'),
+    // 이번 달 우리 반이 가장 잘한 점(점수가 있을 때만 서버가 준다)
+    scored && praise(r.reason) && h('span', { class: 'rank-why' }, praise(r.reason)),
   ].filter(Boolean));
 }
 

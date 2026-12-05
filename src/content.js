@@ -42,8 +42,23 @@
   // ── 상태 판단 ──────────────────────────────────────────────
 
   function textOf(el) {
-    if (WEB) return (el.querySelector(':scope > [data-ml-body]') || el).textContent.replace(/\s+/g, ' ').trim();
-    return el.querySelector(IG ? BODY : '#content-text')?.textContent.trim() || '';
+    if (WEB) return visibleText(el.querySelector(':scope > [data-ml-body]') || el).replace(/\s+/g, ' ').trim();
+    return visibleText(el.querySelector(IG ? BODY : '#content-text')).trim();
+  }
+
+  // 글자를 읽되 화면에 그려지지 않는 자손(display:none — 네이버 댓글 속 "내가 차단한 이용자의 댓글입니다."·"신고차단" 같은 숨은 글)은 뺀다.
+  // 안에 요소가 없는 글(대부분)은 스타일을 읽지 않는다. 말랑이 본문을 가려 둔 동안(root가 display:none)에도 같은 글이 나오게
+  // root 자신은 보지 않고, 자손마다 제 스타일만 본다(checkVisibility는 조상이 가려지면 모두 false라 쓰지 않는다).
+  function visibleText(root) {
+    if (!root) return '';
+    if (!root.firstElementChild) return root.textContent;
+    let s = '';
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT
+        : getComputedStyle(n).display === 'none' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP,
+    });
+    while (w.nextNode()) s += w.currentNode.data;
+    return s;
   }
 
   // orig 그대로 · soft 바꾼 글 · hidden 가림 · hold 답을 기다리며 흐리게

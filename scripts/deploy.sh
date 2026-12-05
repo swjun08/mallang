@@ -1,5 +1,5 @@
 #!/bin/bash
-# 말랑 서버를 Supabase 프로젝트에 올린다: 표·함수(마이그레이션 init → ai_key, 이름 순서) → 선생님 키 잠금 비밀값(처음 한 번)
+# 말랑 서버를 Supabase 프로젝트에 올린다: 표·함수(마이그레이션 init → ai_key → rank_reason, 이름 순서) → 선생님 키 잠금 비밀값(처음 한 번)
 # → AI 판별 함수(judge, JWT 검사 끔) → 확장이 볼 주소·키 적기.
 #   npx supabase login                    (처음 한 번, 브라우저가 열린다)
 #   ./scripts/deploy.sh <project-ref>     (project-ref는 대시보드 주소 …/project/<여기> 에 있는 20글자)

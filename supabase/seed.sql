@@ -25,6 +25,9 @@ where c.teacher_id = '00000000-0000-4000-8000-000000000001'
 
 -- 평일마다 한 줄. 공격적인 글의 비율을 반마다, 달마다 다르게 줘서 순위와 "지난달보다 오른 반"이 보이게 한다
 -- (1학년 3반이 지난달 3.1% → 이번 달 1.5%로 가장 많이 올랐다).
+-- 반마다 "가장 잘한 점"이 고루 나오게 고쳐 쓴 횟수와 막힌 사이트 수도 반마다 다르게 준다:
+-- 1학년 1반 공격 없는 글(점수 1등) · 1학년 2반과 2학년 3반 고쳐 쓴 댓글 · 1학년 3반과 2학년 2반 지난달보다 오른 점수
+-- · 2학년 1반 막아 둔 사이트를 한 번도 열지 않음(이번 달 blocked 0. 다른 반은 오늘 1번씩 넣어 둔다).
 -- 그날 쓴 기기 수(users)는 반 숫자를 보여 줄 만큼(5대 이상) 넣는다. 오늘은 위 학생 줄에서 오늘 쓴 수와 맞춘다.
 with cls as (
   select c.id, c.name, row_number() over (order by c.name) as k
@@ -37,16 +40,20 @@ with cls as (
   select cls.id, days.day,
     180 + abs(hashtext(cls.name || days.day::text)) % 260 as seen,
     case when days.this_month then (array[0.008, 0.012, 0.015, 0.021, 0.027, 0.034])[cls.k]
-                              else (array[0.011, 0.013, 0.031, 0.022, 0.030, 0.033])[cls.k] end as rate,
-    abs(hashtext('j' || cls.name || days.day::text)) as j
+                              else (array[0.009, 0.013, 0.031, 0.022, 0.035, 0.033])[cls.k] end as rate,
+    abs(hashtext('j' || cls.name || days.day::text)) as j,
+    cls.k, days.this_month
   from cls, days
 ), nums as (
-  select id, day, seen, greatest(round(seen * rate)::int + j % 3 - 1, 0) as attack, j % 5 as shown, j from base
+  select id, day, seen, greatest(round(seen * rate)::int + j % 3 - 1, 0) as attack,
+    (array[1, 9, 1, 1, 1, 4])[k] + j % 3 as shown, j,
+    case when k = 4 and this_month then 0 when day = private.today() then 1 else (j / 7) % 3 / 2 end as blocked
+  from base
 )
 insert into public.class_daily (class_id, day, seen, attack, softened, hidden,
                                 coach_shown, coach_fixed, coach_edited, coach_kept, blocked, flagged, users)
 select id, day, seen, attack, round(attack * 0.6)::int, round(attack * 0.25)::int,
-  shown, (shown + 1) / 2, shown / 4, shown - (shown + 1) / 2 - shown / 4, (j / 7) % 3 / 2, (j / 11) % 9 / 8,
+  shown, (shown + 1) / 2, shown / 4, shown - (shown + 1) / 2 - shown / 4, blocked, (j / 11) % 9 / 8,
   case when day = private.today()
     then (select count(*) from public.members m where m.class_id = nums.id and m.last_seen = private.today())
     else 15 + j % 7 end

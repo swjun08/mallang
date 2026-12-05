@@ -11,12 +11,12 @@
 // 모델 목록(GET /v1/models)은 키만 확인하고 답한다(크레딧과 상관없다).
 
 const RULES = [
-  ['뇌가 없나', { severity: 2, type: '조롱', evidence: '뇌가 없나 ㅋㅋ', keep: true, rewrite: '영상 구성이 많이 아쉬웠어요.' }],
+  ['뇌가 없나', { severity: 2, type: '조롱', evidence: '뇌가 없나 ㅋㅋ', keep: true, rewrite: '영상이 많이 아쉬웠어요.' }],
   ['ㅈ같', { severity: 3, type: '욕설', evidence: 'ㅈ같네', keep: true, rewrite: '자막 폰트가 영상이랑 잘 안 어울리는 것 같아요.' }],
   ['꺼져', { severity: 3, type: '욕설', evidence: '꺼져', keep: false, rewrite: '' }],
   ['고아냐', { severity: 3, type: '비하', evidence: '고아냐', keep: false, rewrite: '' }],
   ['접는 게', { severity: 1, type: '비꼼', evidence: '유튜브 접는 게 낫겠다', keep: true, rewrite: '이 정도면 영상이 많이 아쉬워요.' }],
-  ['생각이 없는', { severity: 2, type: '조롱', evidence: '생각이 없는 듯', keep: true, rewrite: '이번 영상은 구성이 좀 아쉬웠어요.' }],
+  ['생각이 없는', { severity: 2, type: '조롱', evidence: '생각이 없는 듯', keep: true, rewrite: '이번 영상은 좀 아쉬웠어요.' }],
 ];
 export const fakeVerdict = (text) => RULES.find(([k]) => text.includes(k))?.[1] ?? null;
 

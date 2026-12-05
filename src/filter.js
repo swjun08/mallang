@@ -66,7 +66,7 @@
     return out;
   }
 
-  // → { hit, type, words } (words는 정규화된 사전 표현)
+  // → { hit, type, words, rest } (words는 정규화된 사전 표현, rest는 사전에 걸린 말을 빼고 남는 한글 음절·영문·숫자 수 — ㅋㅎ 같은 자모는 세지 않는다)
   // 뉴스·공지·교과 글까지 읽으니, 두 낱말이 맞닿아 우연히 생긴 글자열을 욕으로 보면 안 된다
   // ("다시 발표", "즉시 발송", "개새 끼니", "한 녀석"). 그래서 낱말 사이를 넘는 맞춤은 이럴 때만 인정한다:
   //   두 글자 말(시발·병신)      한 글자씩 띄어 쓴 것만("시 발") — words()가 이미 붙여 놓았다
@@ -86,21 +86,38 @@
     // 사전 단어를 품고 있지만 욕이 아닌 말(allow)이 차지한 자리는 맞춰 보지 않는다
     const safe = new Uint8Array(all.length);
     for (const a of d.allow) for (let i = all.indexOf(a); i >= 0; i = all.indexOf(a, i + 1)) safe.fill(1, i, i + a.length);
+    const used = new Uint8Array(all.length); // 사전 말이 차지한 자리(남는 말을 세려고 걸린 자리를 모두 표시한다)
     const has = ({ key, gaps }) => {
+      let hit = false;
       for (let i = all.indexOf(key); i >= 0; i = all.indexOf(key, i + 1)) {
         let ok = true;
         for (let p = i; p < i + key.length && ok; p++) {
           if (safe[p]) ok = false;
           else if (p > i && edge.has(p)) ok = gaps.has(p - i) || key.length >= 4 || (key.length === 3 && edge.get(p));
         }
-        if (ok) return true;
+        if (ok) {
+          hit = true;
+          used.fill(1, i, i + key.length);
+        }
       }
-      return false;
+      return hit;
     };
     const found = d.words.filter(has);
     // 낱말 첫머리에서만 보는 말("고아냐")은 낱말마다 따로 맞춰 본다
-    found.push(...d.starts.filter((w) => ws.some((x) => x.s.startsWith(w.key))));
-    return { hit: found.length > 0, type: found[0]?.type || null, words: found.map((w) => w.key) };
+    found.push(...d.starts.filter((w) => {
+      let hit = false;
+      let o = 0;
+      for (const x of ws) {
+        if (x.s.startsWith(w.key)) {
+          hit = true;
+          used.fill(1, o, o + w.key.length);
+        }
+        o += x.s.length;
+      }
+      return hit;
+    }));
+    const rest = [...all].filter((ch, i) => !used[i] && /[가-힣a-z0-9]/.test(ch)).length;
+    return { hit: found.length > 0, type: found[0]?.type || null, words: found.map((w) => w.key), rest };
   }
 
   // 댓글 하나를 가리키는 짧은 지문(예외 목록 저장용 — 원문 대신 이것만 남긴다)

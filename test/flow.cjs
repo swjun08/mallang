@@ -238,7 +238,7 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     const m1 = await says();
     step('보통: 조롱·욕설은 바꾸고, 공격뿐인 글은 가리고, 비꼼과 멀쩡한 글은 그대로 ' + JSON.stringify(m1.map((x) => x.slice(0, 8))),
       m1[0] === 'ORIG' && m1[1] === 'HIDDEN' && m1[2].startsWith('자막 폰트가') && m1[3].startsWith('이번 영상은') && m1[4] === 'ORIG' && m1[5] === 'HIDDEN' && m1[6] === 'ORIG');
-    step('본문 문단도 바뀜', (await p.textContent('#p2 .ml-text')).startsWith('영상 구성이'));
+    step('본문 문단도 바뀜', (await p.textContent('#p2 .ml-text')).startsWith('영상이 많이'));
     const keysUsed = [...new Set((await fake('calls')).filter((c) => c.items).map((c) => c.headers['x-api-key'] || String(c.headers.authorization || '').replace(/^Bearer /, '')))];
     step(`학생 기기의 순화는 선생님이 넣은 키로 물었음 (${keysUsed.length}가지 키)`, keysUsed.length === 1 && keysUsed[0] === FLOW_KEY);
     step('흐림이 남지 않음', (await p.$$('.ml-hold')).length === 0);
@@ -271,7 +271,7 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     step('새로고침은 서버에 다시 묻지 않음', before?.ok === true && after?.at === before.at);
     step('새로고침한 화면은 흐려지지 않음', (await p.$$('.ml-hold')).length === 0 && (await p.$$('.ml-toast')).length === 0);
 
-    // ── 4. 작성 도우미: 바꾸기 · 그대로 쓰기 · 스스로 고침 ─────────────────────
+    // ── 4. 작성 도우미: 바꾸기 · 그대로 쓰기 · 남길 말이 없는 글 막기 · 스스로 고침 ─────────────────────
     const ta = 'form textarea';
     const coach = () => p.textContent('.ml-coach-msg').catch(() => '');
     await p.fill(ta, '이걸 영상이라고 만든 거면 진짜 생각이 없는 듯');
@@ -279,7 +279,7 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     step('작성 도우미: 입력칸 아래에 제안, 등록 버튼은 그대로 ' + JSON.stringify((await coach()).slice(0, 16)), (await coach()).includes('조롱이 들어 있어요') && (await p.isVisible('form button[type=submit]')) && !(await p.$('.ml-gate')));
     await shot(p, '11-coach');
     await p.click('.ml-coach [data-c="use"]');
-    step('바꾸기 → 입력칸이 제안으로', (await p.inputValue(ta)) === '이번 영상은 구성이 좀 아쉬웠어요.' && !(await p.$('.ml-coach')));
+    step('바꾸기 → 입력칸이 제안으로', (await p.inputValue(ta)) === '이번 영상은 좀 아쉬웠어요.' && !(await p.$('.ml-coach')));
     await p.fill(ta, '뇌가 없나 ㅋㅋ 영상을 이렇게 만듦?');
     await p.waitForSelector('.ml-coach', { timeout: 8000 });
     await p.click('.ml-coach [data-c="keep"]');
@@ -288,7 +288,7 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
     step('그대로 쓰기로 한 글은 다시 묻지 않음', !(await p.$('.ml-coach')));
     await p.fill(ta, '너 고아냐 진짜');
     await p.waitForSelector('.ml-coach', { timeout: 8000 });
-    step('바꿀 문장이 없으면 한 번 더 생각해 보자고만', (await coach()).includes('한 번만 더 생각해') && !(await p.$('.ml-coach [data-c="use"]')));
+    step('남길 말이 없는 글은 올리지 못한다고 알림', (await coach()) === '비하만 있는 댓글은 올릴 수 없어요. 하고 싶은 말을 다시 써 주세요.' && !(await p.$('.ml-coach [data-c]')) && !(await p.isVisible('form button[type=submit]')));
     await p.fill(ta, '영상 잘 봤어요. 3조 자막이 이해하기 쉬웠어요');
     step('스스로 고치면 제안이 사라짐', await until(async () => !(await p.$('.ml-coach')), 8000));
 
@@ -379,6 +379,7 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
       await pop.waitForSelector('#rank:not([hidden])');
       const rankText = await until(async () => { const x = await pop.textContent('#rank'); return /\d\d\.\d/.test(x) ? x : null; });
       step('학생 팝업: 우리 반 점수와 등수 ' + JSON.stringify(rankText), !!rankText && rankText.includes('클린 점수') && rankText.includes('1등'));
+      const popWhy = ((await pop.textContent('.rank-why').catch(() => '')) || '').replace(/\u00a0/g, ' ');
       step('학생 팝업: 오늘 바꾼 글과 이유', (await pop.textContent('#hero-text')).includes('말랑하게 바꿨어요') && (await pop.isVisible('#types-sec')));
       await shot(pop, '15-popup-rank');
       const [sr] = await Promise.all([S.ctx.waitForEvent('page'), pop.click('#rank')]);
@@ -396,6 +397,12 @@ const long = () => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><
       step(`랭킹: 클린 점수 ${ra.score} = (살펴본 글 ${ra.seen} − 공격 ${ra.attack}) ÷ ${ra.seen}`, ra.score === want && ra.place === 1 && rb.small === true && rb.score === null && rb.place === null && rb.seen === null && boardData.school.score === want);
       const rows = await t.$$eval('#rank-body tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent)));
       step('랭킹 표: 1등 반과 학생이 5명이 안 되는 반 ' + JSON.stringify(rows), rows[0][0] === '1' && rows[0][1].includes(CLASS_A) && rows[0][2] === want.toFixed(1) && rows[1][0] === '' && rows[1][2] === '학생 5명부터' && rows[1][4] === '–' && rows[0][5] === '2');
+      // 가장 잘한 점: 점수가 난 반이 하나뿐이라 고쳐 쓴 댓글이 있으면 fixed(clean과 같은 1등이면 fixed), 없으면 clean. 막힌 사이트가 있어 noblock은 아니다.
+      const fx = ra.coach_fixed + ra.coach_edited;
+      const why = fx ? `올리기 전에 고운 말로 고친 댓글이 ${fx}개예요` : `본 글 가운데 공격 없는 글이 ${(ra.seen - ra.attack).toLocaleString('ko-KR')}개예요`;
+      const tableWhy = ((await t.textContent('#rank-body tbody tr:first-child .praise').catch(() => '')) || '').replace(/\u00a0/g, ' ');
+      step(`가장 잘한 점: 표·학생 팝업 모두 "${why}" · 팝업 ${JSON.stringify(popWhy)}`, ra.reason?.kind === (fx ? 'fixed' : 'clean') && ra.reason?.n === (fx || ra.seen - ra.attack)
+        && rb.reason === null && tableWhy === why && popWhy === why);
       await shot(t, '17-rank');
       await t.click('#show-open');
       await t.waitForSelector('#show[open]');

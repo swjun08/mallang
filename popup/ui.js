@@ -24,6 +24,16 @@
     return d == null ? null : h('i', { class: d > 0 ? 'up' : null }, d === 0 ? '지난달과 같아요' : `지난달보다 ${signed(d)}`);
   }
 
+  // 반이 이번 달 가장 잘한 점 한 줄. 서버가 고른 reason({kind, n})을 문장으로. 없으면 null.
+  // 좁은 칸에서 줄이 바뀌어도 떨어지면 어색한 말(한 번도, 막아 둔 …)은 붙는 빈칸(\u00a0)으로 묶는다.
+  const PRAISE = {
+    fixed: (n) => `올리기\u00a0전에 고운\u00a0말로 고친\u00a0댓글이 ${num(n)}개예요`,
+    improved: (n) => `지난달보다 ${num(n)}점 올랐어요`,
+    clean: (n) => `본\u00a0글 가운데 공격\u00a0없는 글이 ${num(n)}개예요`,
+    noblock: () => '막아\u00a0둔 사이트를 한\u00a0번도 열지\u00a0않았어요',
+  };
+  const praise = (r) => PRAISE[r?.kind]?.(r.n) ?? null;
+
   // 배경이 답하지 않아도(확장을 막 새로고침했을 때 등) 화면이 멈추지 않게 같은 모양으로 돌려준다
   const OFF = { ok: false, code: 'OFFLINE', message: '말랑에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.' };
   async function send(msg) {
@@ -154,5 +164,5 @@
 
   const openDash = (hash = '') => chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html' + hash) });
 
-  globalThis.MallangUI = { $, h, num, diff, signed, since, send, run, wire, wireJoin, clear, toCode, openDash };
+  globalThis.MallangUI = { $, h, num, diff, signed, since, praise, send, run, wire, wireJoin, clear, toCode, openDash };
 })();

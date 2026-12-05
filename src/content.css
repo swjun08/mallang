@@ -39,20 +39,38 @@ html.__fb-dark-mode {
   --ml-float: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--ml-line);
 }
 
+/* 사이트 CSS가 말랑 화면을 덮지 못하게 한다(네이버 댓글의 .u_cbox button { background: 0 0; border-radius: 0 }이
+   "원문으로 보기"의 바탕을 지우던 것 같은 일). 말랑이 넣는 것과 그 안은 사이트 규칙을 모두 걷어 브라우저 기본값에서 시작하고(all: revert),
+   아래 말랑 규칙은 모두 !important로 둔다. 선택자 무게는 낮게(:where, 클래스 하나) 두어, 페이지가 !important로 일부러 덮는 것은 그대로 통한다. */
+:where(.ml-block, .ml-block *, .ml-chip, .ml-chip *, .ml-status, .ml-status *, .ml-coach, .ml-coach *, .ml-toast, .ml-toast *, .ml-gate, .ml-gate *) {
+  all: revert !important;
+}
+/* 물려받는 글자 속성도 사이트 것을 받지 않는다(댓글 칸의 줄바꿈 보존·가운데 정렬·굵기 등). 바꾼 문장(.ml-text)만 사이트 본문 글씨를 따른다. */
+:is(.ml-card, .ml-hidden, .ml-chip, .ml-status, .ml-coach, .ml-toast, .ml-gate) {
+  font-style: normal !important;
+  font-weight: 400 !important;
+  text-align: left !important;
+  text-indent: 0 !important;
+  text-transform: none !important;
+  text-shadow: none !important;
+  white-space: normal !important;
+  word-spacing: normal !important;
+}
+
 :is(.ml-block, .ml-chip, .ml-status, .ml-coach, .ml-toast) {
-  font-family: var(--ml-font);
-  letter-spacing: -0.01em;
-  -webkit-font-smoothing: antialiased;
+  font-family: var(--ml-font) !important;
+  letter-spacing: -0.01em !important;
+  -webkit-font-smoothing: antialiased !important;
 }
 /* 한글은 낱말 가운데서 끊기지 않게, 띄어쓰기 없는 긴 원문·주소는 넘치지 않게(popup/ui.css와 같은 규칙) */
 :is(.ml-card, .ml-coach, .ml-status) {
-  word-break: keep-all;
-  overflow-wrap: anywhere;
+  word-break: keep-all !important;
+  overflow-wrap: anywhere !important;
 }
 :is(.ml-block, .ml-chip, .ml-coach) button:focus-visible,
 .ml-chip:focus-visible {
-  outline: 2px solid #2298ff;
-  outline-offset: 2px;
+  outline: 2px solid #2298ff !important;
+  outline-offset: 2px !important;
 }
 
 /* 답을 기다리는 댓글은 줄마다 표시를 달지 않고 흐리게만 둔다(사전에 걸린 건 아예 가린다).
@@ -75,291 +93,293 @@ ytd-comment-view-model.ml-replaced #expander {
   color: transparent;
   background-color: rgba(107, 114, 128, 0.28);
 }
-[data-ml-c] .ml-text {
-  font: inherit; /* 순화문은 인스타그램 본문처럼 */
-  color: inherit;
-}
-/* 인스타그램 댓글 창은 좁고 납작하다: 카드도 그림자 없이 작게, 긴 원문은 4줄까지만(전체는 "원문으로 보기") */
-[data-ml-c] .ml-chip {
-  height: 18px;
-  padding: 0 7px 0 3px;
-  font-size: 11px;
-}
-[data-ml-c] .ml-chip img {
-  width: 13px;
-  height: 13px;
-}
-[data-ml-c] .ml-card {
-  margin: 6px 0 2px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--ml-sub);
-  box-shadow: none;
-  font-size: 12px;
-  line-height: 1.5;
-}
-[data-ml-c] .ml-say {
-  gap: 8px;
-  margin-bottom: 8px;
-}
-[data-ml-c] .ml-say img {
-  width: 28px;
-}
-[data-ml-c] .ml-why {
-  font-size: 12px;
-}
-[data-ml-c] .ml-why b {
-  font-size: 13px;
-}
-[data-ml-c] .ml-orig-box {
-  margin-bottom: 8px;
-  padding: 8px 10px;
-  background: var(--ml-bg);
-}
-[data-ml-c] .ml-label {
-  background: var(--ml-sub);
-}
-[data-ml-c] .ml-orig {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-[data-ml-c] .ml-btn {
-  height: 26px;
-  padding: 0 11px;
-  font-size: 11.5px;
-}
-[data-ml-c] .ml-btn:not(.ml-btn--ink) {
-  background: var(--ml-bg);
-}
 
 .ml-block {
-  margin: 2px 0 6px;
+  margin: 2px 0 6px !important;
 }
 .ml-text {
-  margin: 0;
-  font-family: 'Roboto', 'Noto Sans KR', sans-serif; /* 순화문은 유튜브 본문처럼 보여야 한다 */
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--yt-spec-text-primary, var(--ml-ink));
-  white-space: pre-wrap;
+  margin: 0 !important;
+  font-family: 'Roboto', 'Noto Sans KR', sans-serif !important; /* 순화문은 유튜브 본문처럼 보여야 한다 */
+  font-size: 14px !important;
+  line-height: 20px !important;
+  color: var(--yt-spec-text-primary, var(--ml-ink)) !important;
+  white-space: pre-wrap !important;
 }
 
 /* 칩 */
 .ml-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  margin-left: 6px;
-  padding: 0 9px 0 4px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ml-mint-bg);
-  color: var(--ml-mint);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  vertical-align: middle;
-  cursor: pointer;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 3px !important;
+  height: 22px !important;
+  margin-left: 6px !important;
+  padding: 0 9px 0 4px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--ml-mint-bg) !important;
+  color: var(--ml-mint) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  cursor: pointer !important;
 }
 .ml-chip img {
-  width: 16px;
-  height: 16px;
+  width: 16px !important;
+  height: 16px !important;
 }
 .ml-status--busy img,
 .ml-toast--busy img {
-  animation: ml-breathe 1.2s ease-in-out infinite;
+  animation: ml-breathe 1.2s ease-in-out infinite !important;
 }
 @keyframes ml-breathe {
   50% { opacity: 0.35; transform: scale(0.88); }
 }
 .ml-chip[aria-expanded='true'] {
-  box-shadow: inset 0 0 0 1px var(--ml-mint-line);
+  box-shadow: inset 0 0 0 1px var(--ml-mint-line) !important;
 }
 
 /* 원문·근거 카드 */
 .ml-card {
-  max-width: 520px;
-  margin: 10px 0 6px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--ml-bg);
-  box-shadow: var(--ml-float);
-  color: var(--ml-ink);
-  font-size: 13px;
-  line-height: 1.55;
+  max-width: 520px !important;
+  margin: 10px 0 6px !important;
+  padding: 14px 16px !important;
+  border-radius: 14px !important;
+  background: var(--ml-bg) !important;
+  box-shadow: var(--ml-float) !important;
+  color: var(--ml-ink) !important;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
 }
 .ml-say {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  margin-bottom: 12px;
+  display: flex !important;
+  gap: 12px !important;
+  align-items: center !important;
+  margin-bottom: 12px !important;
 }
 .ml-say img {
-  width: 44px;
-  flex: none;
+  width: 44px !important;
+  flex: none !important;
 }
 .ml-orig-box {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--ml-sub);
+  margin-bottom: 12px !important;
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  background: var(--ml-sub) !important;
 }
 .ml-label {
-  display: inline-block;
-  margin-bottom: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--ml-bg);
-  color: var(--ml-muted);
-  font-size: 11px;
-  font-weight: 600;
+  display: inline-block !important;
+  margin-bottom: 4px !important;
+  padding: 2px 8px !important;
+  border-radius: 999px !important;
+  background: var(--ml-bg) !important;
+  color: var(--ml-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
 }
 .ml-orig {
-  margin: 0;
-  color: var(--ml-muted);
+  margin: 0 !important;
+  color: var(--ml-muted) !important;
 }
 .ml-orig em {
-  font-style: normal;
-  color: var(--ml-ink);
-  text-decoration: underline wavy var(--ml-danger);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  font-style: normal !important;
+  color: var(--ml-ink) !important;
+  text-decoration: underline wavy var(--ml-danger) !important;
+  text-decoration-thickness: 1px !important;
+  text-underline-offset: 3px !important;
 }
 .ml-why {
-  margin: 0;
-  color: var(--ml-muted);
-  font-size: 13px;
+  margin: 0 !important;
+  color: var(--ml-muted) !important;
+  font-size: 13px !important;
 }
 .ml-why b {
-  display: block;
-  color: var(--ml-ink);
-  font-size: 14px;
-  font-weight: 650;
+  display: block !important;
+  color: var(--ml-ink) !important;
+  font-size: 14px !important;
+  font-weight: 650 !important;
 }
 .ml-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
 }
 .ml-btn {
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ml-sub);
-  color: var(--ml-ink);
-  font: 600 12.5px var(--ml-font);
-  cursor: pointer;
+  height: 30px !important;
+  padding: 0 14px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--ml-sub) !important;
+  color: var(--ml-ink) !important;
+  font: 600 12.5px var(--ml-font) !important;
+  cursor: pointer !important;
 }
 .ml-btn--ink {
-  background: var(--ml-ink);
-  color: var(--ml-ink-on);
+  background: var(--ml-ink) !important;
+  color: var(--ml-ink-on) !important;
 }
 .ml-btn--ghost {
-  background: transparent;
-  color: var(--ml-muted);
+  background: transparent !important;
+  color: var(--ml-muted) !important;
 }
 
 /* 가린 댓글 */
 .ml-hidden {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  max-width: 100% !important;
 }
 .ml-blur {
-  display: block;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--yt-spec-text-secondary, var(--ml-muted));
-  filter: blur(5px);
-  opacity: 0.55;
-  user-select: none;
-  pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  min-width: 0;
-  order: 2;
+  display: block !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
+  color: var(--yt-spec-text-secondary, var(--ml-muted)) !important;
+  filter: blur(5px) !important;
+  opacity: 0.55 !important;
+  user-select: none !important;
+  pointer-events: none !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  min-width: 0 !important;
+  order: 2 !important;
 }
 .ml-pill {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 3px 3px 4px;
-  border-radius: 999px;
-  background: var(--ml-bg);
-  box-shadow: 0 0 0 1px var(--ml-line);
-  color: var(--ml-muted);
-  font-size: 12.5px;
-  white-space: nowrap;
+  flex: none !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 3px 3px 3px 4px !important;
+  border-radius: 999px !important;
+  background: var(--ml-bg) !important;
+  box-shadow: 0 0 0 1px var(--ml-line) !important;
+  color: var(--ml-muted) !important;
+  font-size: 12.5px !important;
+  white-space: nowrap !important;
 }
 .ml-pill:not(:has(button)) {
-  padding-right: 10px;
+  padding-right: 10px !important;
 }
 .ml-pill img {
-  width: 28px;
-  margin: -4px 0;
+  width: 28px !important;
+  margin: -4px 0 !important;
 }
 .ml-pill button {
-  height: 22px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ml-sub);
-  color: var(--ml-ink);
-  font: 600 12px var(--ml-font);
-  cursor: pointer;
+  height: 22px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--ml-sub) !important;
+  color: var(--ml-ink) !important;
+  font: 600 12px var(--ml-font) !important;
+  cursor: pointer !important;
+}
+
+/* 인스타그램 댓글 창은 좁고 납작하다: 카드도 그림자 없이 작게, 긴 원문은 4줄까지만(전체는 "원문으로 보기").
+   위 기본 규칙과 무게가 같아서(:where) 순서로 이긴다 — 그래서 기본 규칙 뒤에 둔다. */
+:where([data-ml-c]) .ml-text {
+  font: inherit !important; /* 순화문은 인스타그램 본문처럼 */
+  color: inherit !important;
+}
+:where([data-ml-c]) .ml-chip {
+  height: 18px !important;
+  padding: 0 7px 0 3px !important;
+  font-size: 11px !important;
+}
+:where([data-ml-c]) .ml-chip img {
+  width: 13px !important;
+  height: 13px !important;
+}
+:where([data-ml-c]) .ml-card {
+  margin: 6px 0 2px !important;
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+  background: var(--ml-sub) !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+}
+:where([data-ml-c]) .ml-say {
+  gap: 8px !important;
+  margin-bottom: 8px !important;
+}
+:where([data-ml-c]) .ml-say img {
+  width: 28px !important;
+}
+:where([data-ml-c]) .ml-why {
+  font-size: 12px !important;
+}
+:where([data-ml-c]) .ml-why b {
+  font-size: 13px !important;
+}
+:where([data-ml-c]) .ml-orig-box {
+  margin-bottom: 8px !important;
+  padding: 8px 10px !important;
+  background: var(--ml-bg) !important;
+}
+:where([data-ml-c]) .ml-label {
+  background: var(--ml-sub) !important;
+}
+:where([data-ml-c]) .ml-orig {
+  display: -webkit-box !important;
+  -webkit-line-clamp: 4 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+}
+:where([data-ml-c]) .ml-btn {
+  height: 26px !important;
+  padding: 0 11px !important;
+  font-size: 11.5px !important;
+}
+:where([data-ml-c]) .ml-btn:not(.ml-btn--ink) {
+  background: var(--ml-bg) !important;
 }
 
 /* 댓글창 머리의 "이 영상에서 N개" */
 .ml-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  color: var(--ml-muted);
-  font-size: 13px;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-left: auto !important;
+  color: var(--ml-muted) !important;
+  font-size: 13px !important;
 }
 .ml-status img {
-  width: 30px;
+  width: 30px !important;
 }
 .ml-status b {
-  color: var(--ml-mint);
-  font-weight: 600;
+  color: var(--ml-mint) !important;
+  font-weight: 600 !important;
 }
 
 /* 인스타그램·일반 사이트의 알림 알약: 화면 오른쪽 아래 하나. 눌리지 않아서 페이지 버튼을 가로막지 않는다. */
 .ml-toast {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 2147483647;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: calc(100vw - 40px);
-  box-sizing: border-box;
-  margin: 0;
-  padding: 5px 14px 5px 6px;
-  border-radius: 999px;
-  background: var(--ml-bg);
-  box-shadow: var(--ml-float);
-  color: var(--ml-ink);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: ml-rise 200ms ease-out;
+  position: fixed !important;
+  right: 20px !important;
+  bottom: 20px !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  max-width: calc(100vw - 40px) !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 5px 14px 5px 6px !important;
+  border-radius: 999px !important;
+  background: var(--ml-bg) !important;
+  box-shadow: var(--ml-float) !important;
+  color: var(--ml-ink) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.4 !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+  animation: ml-rise 200ms ease-out !important;
 }
 .ml-toast img {
-  width: 28px;
-  height: 28px;
-  margin: 0;
+  width: 28px !important;
+  height: 28px !important;
+  margin: 0 !important;
 }
 @keyframes ml-rise {
   from { opacity: 0; transform: translateY(6px); }
@@ -367,101 +387,111 @@ ytd-comment-view-model.ml-replaced #expander {
 
 /* 답글 코치 */
 .ml-coach {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  max-width: 600px;
-  margin: 10px 0 4px;
-  color: var(--ml-ink);
-  font-size: 13px;
-  line-height: 1.5;
+  display: flex !important;
+  gap: 12px !important;
+  align-items: flex-start !important;
+  max-width: 600px !important;
+  margin: 10px 0 4px !important;
+  color: var(--ml-ink) !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
 }
 .ml-coach > img {
-  width: 48px;
-  margin-top: 2px;
+  width: 48px !important;
+  margin-top: 2px !important;
 }
 .ml-coach-bubble {
-  flex: 1;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--ml-bg);
-  box-shadow: var(--ml-float);
+  flex: 1 !important;
+  padding: 12px 14px !important;
+  border-radius: 14px !important;
+  background: var(--ml-bg) !important;
+  box-shadow: var(--ml-float) !important;
 }
 .ml-coach-sug {
-  margin: 6px 0 10px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--ml-mint-bg);
-  color: var(--ml-mint-sug);
-  font-size: 14px;
+  margin: 6px 0 10px !important;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  background: var(--ml-mint-bg) !important;
+  color: var(--ml-mint-sug) !important;
+  font-size: 14px !important;
 }
 /* 게시 버튼을 가린 말랑 버튼 */
 [data-ml-gated] {
   display: none !important;
 }
 .ml-gate {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 12px 0 4px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ml-mint-bg);
-  color: var(--ml-mint);
-  font: 650 13px var(--ml-font);
-  letter-spacing: -0.01em;
-  cursor: pointer;
+  flex: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: 30px !important;
+  padding: 0 12px 0 4px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--ml-mint-bg) !important;
+  color: var(--ml-mint) !important;
+  font: 650 13px var(--ml-font) !important;
+  letter-spacing: -0.01em !important;
+  cursor: pointer !important;
 }
 .ml-gate img {
-  width: 24px;
-  height: 24px;
+  width: 24px !important;
+  height: 24px !important;
 }
 .ml-coach--nudge .ml-coach-bubble {
-  box-shadow: 0 0 0 2px var(--ml-mint-line), var(--ml-float);
-  animation: ml-nudge 400ms ease;
+  box-shadow: 0 0 0 2px var(--ml-mint-line), var(--ml-float) !important;
+  animation: ml-nudge 400ms ease !important;
 }
 @keyframes ml-nudge {
   25% { transform: translateX(-5px); }
   75% { transform: translateX(5px); }
 }
+/* 공격뿐이라 올릴 수 없는 글: 새 색을 들이지 않고 경고색(--ml-danger) 테두리와 굵은 글씨로 막혔다는 걸 보인다 */
+.ml-coach--block .ml-coach-bubble {
+  box-shadow: 0 0 0 1.5px var(--ml-danger), var(--ml-float) !important;
+}
+.ml-coach--block .ml-coach-msg {
+  font-weight: 650 !important;
+}
+.ml-coach--block.ml-coach--nudge .ml-coach-bubble {
+  box-shadow: 0 0 0 2px var(--ml-danger), var(--ml-float) !important;
+}
 
 /* 인스타그램 입력 줄 위: 좁은 창에 맞게 작게 */
 .ml-coach--ig {
-  gap: 8px;
-  margin: 0 12px 8px;
-  font-size: 12px;
+  gap: 8px !important;
+  margin: 0 12px 8px !important;
+  font-size: 12px !important;
 }
 .ml-coach--ig > img {
-  width: 32px;
+  width: 32px !important;
 }
 .ml-coach--ig .ml-coach-bubble {
-  padding: 10px 12px;
+  padding: 10px 12px !important;
 }
 .ml-coach--ig .ml-coach-sug {
-  font-size: 13px;
+  font-size: 13px !important;
 }
 .ml-coach--ig .ml-btn {
-  height: 26px;
-  padding: 0 11px;
-  font-size: 11.5px;
+  height: 26px !important;
+  padding: 0 11px !important;
+  font-size: 11.5px !important;
 }
 
 /* 일반 사이트: 댓글 입력칸 바로 아래 */
 .ml-coach--web {
-  margin: 8px 0;
+  margin: 8px 0 !important;
 }
 
 /* 터치 화면: 보이는 크기는 그대로 두고 눌리는 범위만 32px 이상으로 넓힌다(원문을 여는 칩, '보기', '그대로 쓰기') */
 @media (any-pointer: coarse) {
-  .ml-chip, .ml-pill button, .ml-btn { position: relative; }
+  .ml-chip, .ml-pill button, .ml-btn { position: relative !important; }
   .ml-chip::after, .ml-pill button::after, .ml-btn::after {
-    content: '';
-    position: absolute;
-    inset: -7px 0;
+    content: '' !important;
+    position: absolute !important;
+    inset: -7px 0 !important;
   }
-  .ml-btn::after { inset: -3px 0; }
+  .ml-btn::after { inset: -3px 0 !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -469,6 +499,6 @@ ytd-comment-view-model.ml-replaced #expander {
   .ml-toast,
   .ml-toast--busy img,
   .ml-coach--nudge .ml-coach-bubble {
-    animation: none;
+    animation: none !important;
   }
 }
